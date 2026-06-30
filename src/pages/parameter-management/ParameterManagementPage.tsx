@@ -7,7 +7,7 @@ import { StatCard } from "../../components/StatCard";
 import { StatusBadge } from "../../components/StatusBadge";
 import { Toolbar } from "../../components/Toolbar";
 import { Button } from "@/components/ui/button";
-import { parameters as mockParameters } from "../../data/mockData";
+import { useCleData } from "../../state/CleDataContext";
 import type { Parameter } from "../../types";
 
 function formatToday() {
@@ -19,7 +19,7 @@ function formatToday() {
 }
 
 export function ParameterManagementPage() {
-  const [parameters, setParameters] = useState<Parameter[]>(mockParameters);
+  const { parameters, setParameters } = useCleData();
   const [formOpen, setFormOpen] = useState(false);
   const [editing, setEditing] = useState<Parameter | null>(null);
   const [deleting, setDeleting] = useState<Parameter | null>(null);
@@ -32,6 +32,8 @@ export function ParameterManagementPage() {
       ...parameter,
       code: parameter.code.trim(),
       name: parameter.name.trim(),
+      createdBy: editing?.createdBy ?? parameter.createdBy ?? "admin.cle",
+      updatedBy: "admin.cle",
       updatedAt: formatToday()
     };
 
@@ -72,8 +74,22 @@ export function ParameterManagementPage() {
         getSortValue: (row) => row.group,
         render: (row) => row.group
       },
+      {
+        key: "ruleMapping",
+        header: "Biểu thức rút gọn",
+        render: (row) => (
+          <span
+            className="block max-w-72 truncate font-mono text-xs text-slate-600"
+            title={row.ruleMapping || undefined}
+          >
+            {row.ruleMapping || "-"}
+          </span>
+        )
+      },
       { key: "dataType", header: "Kiểu dữ liệu", getSortValue: (row) => row.dataType, render: (row) => row.dataType },
       { key: "status", header: "Trạng thái", getSortValue: (row) => row.status, render: (row) => <StatusBadge status={row.status} /> },
+      { key: "createdBy", header: "Người tạo", getSortValue: (row) => row.createdBy, render: (row) => row.createdBy ?? "-" },
+      { key: "updatedBy", header: "Người cập nhật", getSortValue: (row) => row.updatedBy, render: (row) => row.updatedBy ?? "-" },
       { key: "updatedAt", header: "Cập nhật gần nhất", getSortValue: (row) => row.updatedAt, render: (row) => row.updatedAt },
       {
         key: "actions",
@@ -116,7 +132,7 @@ export function ParameterManagementPage() {
 
       <div className="grid grid-cols-3 gap-4">
         <StatCard label="Tổng tham số" value={String(parameters.length)} icon={Database} tone="blue" />
-        <StatCard label="Đang active" value={String(activeCount)} icon={ListChecks} tone="green" />
+        <StatCard label="Activating" value={String(activeCount)} icon={ListChecks} tone="green" />
         <StatCard label="Chờ duyệt" value={String(pendingCount)} icon={Hourglass} tone="orange" />
       </div>
 

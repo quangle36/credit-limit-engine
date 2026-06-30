@@ -1,8 +1,12 @@
 import type { ComponentType } from "react";
-import { FormulaManagementPage } from "./pages/formula-management/FormulaManagementPage";
+import {
+  FormulaManagementPage,
+  FormulaManagementPage2
+} from "./pages/formula-management/FormulaManagementPage";
+import { FormulaSimulationPage } from "./pages/formula-simulation/FormulaSimulationPage";
 import { ParameterManagementPage } from "./pages/parameter-management/ParameterManagementPage";
 
-export type AppRouteId = "parameters" | "formulas";
+export type AppRouteId = "parameters" | "formulas" | "formulas2" | "formulaSimulation";
 
 export type AppRoute = {
   id: AppRouteId;
@@ -20,6 +24,16 @@ export const appRoutes: AppRoute[] = [
     id: "formulas",
     path: "/formulas",
     element: FormulaManagementPage
+  },
+  {
+    id: "formulas2",
+    path: "/formulas-2",
+    element: FormulaManagementPage2
+  },
+  {
+    id: "formulaSimulation",
+    path: "/formula-simulation",
+    element: FormulaSimulationPage
   }
 ];
 

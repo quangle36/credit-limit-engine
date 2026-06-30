@@ -178,8 +178,7 @@ export function DataTable<T>({
 
   return (
     <div className="overflow-hidden rounded border border-cle-border bg-white shadow-card">
-      <div className="scrollbar-thin">
-        <Table className="min-w-full border-collapse text-left text-sm">
+        <Table className="w-full min-w-max border-collapse text-left text-sm">
           <TableHeader className="bg-slate-50 text-xs font-semibold uppercase tracking-wide text-slate-500">
             <TableRow>
               {columns.map((column) => {
@@ -255,7 +254,6 @@ export function DataTable<T>({
             ))}
           </TableBody>
         </Table>
-      </div>
     </div>
   );
 }

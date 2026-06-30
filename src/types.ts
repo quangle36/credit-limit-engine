@@ -14,6 +14,8 @@ export type Parameter = {
   description: string;
   ruleMapping: string;
   effectiveFrom: string;
+  createdBy?: string;
+  updatedBy?: string;
 };
 
 export type Formula = {
@@ -28,4 +30,6 @@ export type Formula = {
   effectiveFrom: string;
   businessDescription: string;
   condition: string;
+  createdBy?: string;
+  updatedBy?: string;
 };

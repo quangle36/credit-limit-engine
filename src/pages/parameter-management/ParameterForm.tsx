@@ -1,5 +1,6 @@
 import type { Parameter, Status } from "../../types";
-import { useMemo, useRef, useState, type ReactNode } from "react";
+import { useMemo, useState, type ReactNode } from "react";
+import { ExpressionEditor } from "@/components/ExpressionEditor";
 import { Button } from "@/components/ui/button";
 import {
   Dialog,
@@ -28,13 +29,6 @@ type ParameterFormProps = {
   onSave: (parameter: Parameter) => void;
 };
 
-type ExpressionBuilderProps = {
-  currentCode: string;
-  parameters: Parameter[];
-  value: string;
-  onChange: (value: string) => void;
-};
-
 function Field({
   label,
   children
@@ -52,185 +46,6 @@ function Field({
 
 const inputClass =
   "h-10 w-full rounded border border-cle-border bg-white px-3 text-sm text-cle-ink outline-none focus:border-cle-blue focus:ring-2 focus:ring-blue-100";
-
-const calculatorButtons = [
-  "(",
-  ")",
-  "+",
-  "-",
-  "*",
-  "/",
-  ">",
-  ">=",
-  "<",
-  "<=",
-  "=",
-  "!="
-];
-
-const logicButtons = ["if", "then", "else", "and", "or"];
-
-function ExpressionBuilder({
-  currentCode,
-  parameters,
-  value,
-  onChange
-}: ExpressionBuilderProps) {
-  const textareaRef = useRef<HTMLTextAreaElement | null>(null);
-  const [cursorPosition, setCursorPosition] = useState(value.length);
-  const mentionQuery = useMemo(() => {
-    const beforeCursor = value.slice(0, cursorPosition);
-    return beforeCursor.match(/@([\w]*)$/)?.[1] ?? null;
-  }, [cursorPosition, value]);
-
-  const mentionableParameters = useMemo(
-    () =>
-      parameters.filter(
-        (item) =>
-          item.code &&
-          item.code !== currentCode &&
-          item.status !== "INACTIVE" &&
-          item.code.toLowerCase().includes((mentionQuery ?? "").toLowerCase())
-      ),
-    [currentCode, mentionQuery, parameters]
-  );
-
-  const mentionedCodes = useMemo(() => {
-    const matches = value.matchAll(/@([A-Za-z_][\w]*)/g);
-    return Array.from(new Set(Array.from(matches, (match) => match[1])));
-  }, [value]);
-
-  const focusAt = (position: number) => {
-    window.requestAnimationFrame(() => {
-      textareaRef.current?.focus();
-      textareaRef.current?.setSelectionRange(position, position);
-      setCursorPosition(position);
-    });
-  };
-
-  const replaceSelection = (text: string) => {
-    const textarea = textareaRef.current;
-    const start = textarea?.selectionStart ?? value.length;
-    const end = textarea?.selectionEnd ?? value.length;
-    const nextValue = `${value.slice(0, start)}${text}${value.slice(end)}`;
-    onChange(nextValue);
-    focusAt(start + text.length);
-  };
-
-  const insertToken = (token: string) => {
-    const paddedToken = logicButtons.includes(token)
-      ? `${token} `
-      : ` ${token} `;
-    replaceSelection(paddedToken);
-  };
-
-  const insertMention = (code: string) => {
-    const textarea = textareaRef.current;
-    const start = textarea?.selectionStart ?? cursorPosition;
-    const beforeCursor = value.slice(0, start);
-    const mentionStart = beforeCursor.search(/@[\w]*$/);
-    const insertAt = mentionStart >= 0 ? mentionStart : start;
-    const nextToken = `@${code}`;
-    const nextValue = `${value.slice(0, insertAt)}${nextToken}${value.slice(start)}`;
-    onChange(nextValue);
-    focusAt(insertAt + nextToken.length);
-  };
-
-  const applyAgeCalExample = () => {
-    const nextValue =
-      "if @age >= 18 then (@monthly_income - @total_outstanding_debt) / 12 else 0";
-    onChange(nextValue);
-    focusAt(nextValue.length);
-  };
-
-  return (
-    <div className="grid gap-3 rounded border border-cle-border bg-slate-50 p-3">
-      <div className="grid grid-cols-[minmax(0,1fr)_184px] gap-3">
-        <div className="relative min-w-0">
-          <Textarea
-            ref={textareaRef}
-            className="min-h-32 h-full w-full rounded border border-cle-border bg-white px-3 py-2 font-mono text-sm text-cle-ink outline-none focus:border-cle-blue focus:ring-2 focus:ring-blue-100"
-            value={value}
-            placeholder="if @age >= 18 then (@monthly_income - @total_outstanding_debt) / 12 else 0"
-            onChange={(event) => {
-              onChange(event.target.value);
-              setCursorPosition(event.target.selectionStart);
-            }}
-            onClick={(event) => setCursorPosition(event.currentTarget.selectionStart)}
-            onKeyUp={(event) => setCursorPosition(event.currentTarget.selectionStart)}
-          />
-
-          {mentionQuery !== null && mentionableParameters.length > 0 && (
-            <div className="absolute left-0 top-[-0.5rem] z-50 max-h-64 w-[min(520px,100%)] -translate-y-full overflow-y-auto rounded border border-cle-border bg-white p-1 shadow-lg">
-              {mentionableParameters.slice(0, 8).map((item) => (
-                <button
-                  key={item.code}
-                  type="button"
-                  className="flex w-full items-center justify-between gap-3 rounded px-2 py-2 text-left text-sm hover:bg-blue-50"
-                  onClick={() => insertMention(item.code)}
-                >
-                  <span className="min-w-0">
-                    <span className="block truncate font-mono font-semibold text-cle-blue">
-                      @{item.code}
-                    </span>
-                    <span className="block truncate text-xs text-slate-500">
-                      {item.name}
-                    </span>
-                  </span>
-                  <span className="shrink-0 rounded bg-slate-100 px-2 py-0.5 text-xs font-medium text-slate-600">
-                    {item.dataType}
-                  </span>
-                </button>
-              ))}
-            </div>
-          )}
-        </div>
-
-        <div className="grid grid-cols-3 gap-1.5">
-          {calculatorButtons.map((token) => (
-            <Button
-              key={token}
-              type="button"
-              variant="outline"
-              className="h-9 rounded border-cle-border bg-white px-0 font-mono text-sm font-semibold hover:bg-cle-surface"
-              onClick={() => insertToken(token)}
-            >
-              {token}
-            </Button>
-          ))}
-        </div>
-      </div>
-
-      <div className="flex flex-wrap gap-2">
-        {logicButtons.map((token) => (
-          <Button
-            key={token}
-            type="button"
-            variant="outline"
-            className="h-8 rounded border-cle-border bg-white px-3 font-mono text-xs font-semibold uppercase text-slate-700 hover:bg-blue-50 hover:text-cle-blue"
-            onClick={() => insertToken(token)}
-          >
-            {token}
-          </Button>
-        ))}
-        <Button
-          type="button"
-          variant="outline"
-          className="h-8 rounded border-cle-border bg-white px-3 text-xs font-semibold text-slate-700 hover:bg-blue-50 hover:text-cle-blue"
-          onClick={applyAgeCalExample}
-        >
-          Ví dụ ageCal
-        </Button>
-      </div>
-
-      <div className="min-h-6 text-xs text-slate-500">
-        {mentionedCodes.length > 0
-          ? `Đang dùng: ${mentionedCodes.map((code) => `@${code}`).join(", ")}`
-          : "Gõ @ để mention tham số hiện hữu trong công thức."}
-      </div>
-    </div>
-  );
-}
 
 export function ParameterForm({
   open,
@@ -253,10 +68,15 @@ export function ParameterForm({
       effectiveFrom: ""
     }
   );
+  const [isExpressionValid, setIsExpressionValid] = useState<boolean | null>(null);
 
   const updateField = <K extends keyof Parameter>(key: K, value: Parameter[K]) => {
     setForm((current) => ({ ...current, [key]: value }));
   };
+  const expressionParameters = useMemo(
+    () => availableParameters.filter((item) => item.code !== form.code),
+    [availableParameters, form.code]
+  );
 
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
@@ -317,11 +137,14 @@ export function ParameterForm({
                 />
               </Field>
               <Field label="Công thức tính biến">
-                <ExpressionBuilder
-                  currentCode={form.code}
-                  parameters={availableParameters}
+                <ExpressionEditor
+                  ariaLabel="Công thức tính biến parameter"
+                  currentParameterCode={form.code}
+                  parameters={expressionParameters}
                   value={form.ruleMapping}
                   onChange={(value) => updateField("ruleMapping", value)}
+                  onValidationChange={setIsExpressionValid}
+                  placeholder="if @age >= 18 then (@monthly_income - @total_outstanding_debt) / 12 else 0"
                 />
               </Field>
             </div>
@@ -335,7 +158,7 @@ export function ParameterForm({
             >
               Hủy
             </Button>
-            <Button type="submit" className="h-10 rounded bg-cle-blue px-5 text-sm font-semibold text-white hover:bg-blue-700">
+            <Button disabled={isExpressionValid === false} type="submit" className="h-10 rounded bg-cle-blue px-5 text-sm font-semibold text-white hover:bg-blue-700">
               Lưu
             </Button>
           </DialogFooter>

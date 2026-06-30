@@ -1,14 +1,20 @@
-import { useEffect, useMemo, useState } from "react";
-import { Calculator, Play } from "lucide-react";
-import { parameters } from "../../data/mockData";
-import { Checkbox } from "@/components/ui/checkbox";
+import { useEffect, useMemo, useRef, useState, type ChangeEvent } from "react";
+import { Calculator, Download, FileSpreadsheet, LoaderCircle, Play, Upload } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
+import {
+  evaluateExpression,
+  getExpressionIdentifiers,
+  type ExpressionValue
+} from "@/lib/expression-language";
+import { useCleData } from "@/state/CleDataContext";
+import type { Parameter } from "@/types";
 
 type SimulatorPanelProps = {
   expression: string;
+  formulaCode: string;
 };
 
 type SimulationVariable = {
@@ -17,29 +23,16 @@ type SimulationVariable = {
   dataType: string;
 };
 
-type Token =
-  | { type: "number"; value: number }
-  | { type: "identifier"; value: string }
-  | { type: "operator"; value: "+" | "-" | "*" | "/" | "%" }
-  | { type: "paren"; value: "(" | ")" }
-  | { type: "comma"; value: "," };
-
 const inputClass =
   "h-9 w-full rounded border border-cle-border bg-white px-3 text-sm text-cle-ink outline-none focus:border-cle-blue focus:ring-2 focus:ring-blue-100";
 
-const functionMap: Record<string, (...values: number[]) => number> = {
-  abs: Math.abs,
-  ceil: Math.ceil,
-  floor: Math.floor,
-  max: Math.max,
-  min: Math.min,
-  round: Math.round
-};
-
 const defaultValues: Record<string, string> = {
+  LOYALTY: "false",
+  NTB: "true",
   age: "32",
   base_limit: "80000000",
   base_score: "620",
+  behavior_score: "780",
   card_limit: "100000000",
   cic_score: "710",
   cic_score_band: "72",
@@ -50,200 +43,96 @@ const defaultValues: Record<string, string> = {
   loyalty_bonus: "15000000",
   max_fa: "120000000",
   monthly_income: "30000000",
+  no_of_col_negative_remark: "0",
   product_limit_cap: "150000000",
   promo_multiplier: "1.1",
   proposed_limit: "135000000",
   risk_multiplier: "0.85",
-  total_outstanding_debt: "60000000"
+  tenure_months: "36",
+  test_cap_limit: "300000000",
+  test_fallback_limit: "50000000",
+  test_floor_limit: "100000000",
+  test_multiplier: "0.8",
+  test_optional_value: "PRESENT",
+  test_score: "750",
+  test_segment: "VIP",
+  test_status: "ACTIVE",
+  total_outstanding_debt: "60000000",
+  verified_asset_value: "250000000"
 };
 
-function extractIdentifiers(expression: string) {
-  const reservedWords = new Set(["if", "then", "else", "and", "or", "not", "in", "is", "null"]);
-  const matches = expression.match(/[a-zA-Z_][a-zA-Z0-9_]*/g) ?? [];
-  return Array.from(
-    new Set(
-      matches.filter((item) => !reservedWords.has(item.toLowerCase()) && !functionMap[item])
-    )
+function expandCalculatedParameters(
+  expression: string,
+  parameters: ReturnType<typeof useCleData>["parameters"],
+  resolving = new Set<string>()
+): string {
+  const parameterByCode = new Map(parameters.map((parameter) => [parameter.code.toLowerCase(), parameter]));
+
+  return expression.replace(/@?([A-Za-z_][\w]*)/g, (token, rawCode: string) => {
+    const parameter = parameterByCode.get(rawCode.toLowerCase());
+    if (!parameter || resolving.has(parameter.code)) return token;
+
+    const referencedCodes = getExpressionIdentifiers(parameter.ruleMapping);
+    const isCalculated = referencedCodes.some((code) =>
+      parameterByCode.has(code.toLowerCase()) && code.toLowerCase() !== parameter.code.toLowerCase()
+    );
+    if (!isCalculated) return token;
+
+    const nextResolving = new Set(resolving).add(parameter.code);
+    return `(${expandCalculatedParameters(parameter.ruleMapping, parameters, nextResolving)})`;
+  });
+}
+
+function getSimulationVariableCodes(expression: string, expandedExpression: string, parameters: Parameter[]) {
+  const parameterByCode = new Map(parameters.map((parameter) => [parameter.code.toLowerCase(), parameter]));
+  const directInputCodes = getExpressionIdentifiers(expression).filter((code) => {
+    const parameter = parameterByCode.get(code.toLowerCase());
+    if (!parameter) return true;
+
+    return !getExpressionIdentifiers(parameter.ruleMapping).some((referencedCode) =>
+      parameterByCode.has(referencedCode.toLowerCase())
+      && referencedCode.toLowerCase() !== parameter.code.toLowerCase()
+    );
+  });
+
+  return Array.from(new Set([
+    ...directInputCodes,
+    ...getExpressionIdentifiers(expandedExpression)
+  ]));
+}
+
+function formatResult(value: ExpressionValue) {
+  if (typeof value === "number") {
+    return new Intl.NumberFormat("vi-VN", { maximumFractionDigits: 4 }).format(value);
+  }
+  if (Array.isArray(value)) return value.join(", ");
+  if (value === null) return "null";
+  return String(value);
+}
+
+function getDefaultInputValue(variable: SimulationVariable, currentValue?: string) {
+  if (defaultValues[variable.code] !== undefined) return defaultValues[variable.code];
+  if (currentValue !== undefined) return currentValue;
+  if (variable.dataType === "Boolean") return "false";
+  if (variable.dataType === "Number") return "0";
+  return "";
+}
+
+function safeFileName(value: string) {
+  return value.trim().replace(/[^a-zA-Z0-9_-]+/g, "-").replace(/^-+|-+$/g, "") || "formula";
+}
+
+export function SimulatorPanel({ expression, formulaCode }: SimulatorPanelProps) {
+  const { parameters } = useCleData();
+  const uploadInputRef = useRef<HTMLInputElement | null>(null);
+  const simulationExpression = useMemo(
+    () => expandCalculatedParameters(expression, parameters),
+    [expression, parameters]
   );
-}
-
-function tokenize(expression: string): Token[] {
-  const tokens: Token[] = [];
-  let index = 0;
-
-  while (index < expression.length) {
-    const char = expression[index];
-
-    if (/\s/.test(char)) {
-      index += 1;
-      continue;
-    }
-
-    if (/[0-9.]/.test(char)) {
-      let value = char;
-      index += 1;
-      while (index < expression.length && /[0-9.]/.test(expression[index])) {
-        value += expression[index];
-        index += 1;
-      }
-      const parsed = Number(value);
-      if (!Number.isFinite(parsed)) {
-        throw new Error(`Giá trị số không hợp lệ: ${value}`);
-      }
-      tokens.push({ type: "number", value: parsed });
-      continue;
-    }
-
-    if (/[a-zA-Z_]/.test(char)) {
-      let value = char;
-      index += 1;
-      while (index < expression.length && /[a-zA-Z0-9_]/.test(expression[index])) {
-        value += expression[index];
-        index += 1;
-      }
-      tokens.push({ type: "identifier", value });
-      continue;
-    }
-
-    if ("+-*/%".includes(char)) {
-      tokens.push({ type: "operator", value: char as "+" | "-" | "*" | "/" | "%" });
-      index += 1;
-      continue;
-    }
-
-    if (char === "(" || char === ")") {
-      tokens.push({ type: "paren", value: char });
-      index += 1;
-      continue;
-    }
-
-    if (char === ",") {
-      tokens.push({ type: "comma", value: "," });
-      index += 1;
-      continue;
-    }
-
-    throw new Error(`Ký tự chưa hỗ trợ trong simulator: ${char}`);
-  }
-
-  return tokens;
-}
-
-function evaluateExpression(expression: string, values: Record<string, number>) {
-  const tokens = tokenize(expression);
-  let index = 0;
-
-  const current = () => tokens[index];
-  const consume = () => tokens[index++];
-
-  const parseExpression = (): number => {
-    let value = parseTerm();
-
-    while (
-      current()?.type === "operator" &&
-      (current().value === "+" || current().value === "-")
-    ) {
-      const operator = consume().value;
-      const nextValue = parseTerm();
-      value = operator === "+" ? value + nextValue : value - nextValue;
-    }
-
-    return value;
-  };
-
-  const parseTerm = (): number => {
-    let value = parseFactor();
-
-    while (
-      current()?.type === "operator" &&
-      (current().value === "*" || current().value === "/" || current().value === "%")
-    ) {
-      const operator = consume().value;
-      const nextValue = parseFactor();
-      if (operator === "*") value *= nextValue;
-      if (operator === "/") value /= nextValue;
-      if (operator === "%") value %= nextValue;
-    }
-
-    return value;
-  };
-
-  const parseFactor = (): number => {
-    const token = consume();
-
-    if (!token) {
-      throw new Error("Công thức chưa hoàn chỉnh.");
-    }
-
-    if (token.type === "operator" && token.value === "-") {
-      return -parseFactor();
-    }
-
-    if (token.type === "number") {
-      return token.value;
-    }
-
-    if (token.type === "identifier") {
-      if (current()?.type === "paren" && current().value === "(") {
-        consume();
-        const args: number[] = [];
-
-        if (!(current()?.type === "paren" && current().value === ")")) {
-          args.push(parseExpression());
-          while (current()?.type === "comma") {
-            consume();
-            args.push(parseExpression());
-          }
-        }
-
-        if (!(current()?.type === "paren" && current().value === ")")) {
-          throw new Error(`Thiếu dấu đóng ngoặc cho hàm ${token.value}.`);
-        }
-        consume();
-
-        const fn = functionMap[token.value];
-        if (!fn) {
-          throw new Error(`Simulator chưa hỗ trợ hàm ${token.value}().`);
-        }
-        return fn(...args);
-      }
-
-      if (!(token.value in values)) {
-        throw new Error(`Thiếu giá trị cho parameter ${token.value}.`);
-      }
-      return values[token.value];
-    }
-
-    if (token.type === "paren" && token.value === "(") {
-      const value = parseExpression();
-      if (!(current()?.type === "paren" && current().value === ")")) {
-        throw new Error("Thiếu dấu đóng ngoặc.");
-      }
-      consume();
-      return value;
-    }
-
-    throw new Error("Công thức không hợp lệ.");
-  };
-
-  const result = parseExpression();
-  if (index < tokens.length) {
-    throw new Error("Công thức còn phần chưa xử lý được.");
-  }
-  if (!Number.isFinite(result)) {
-    throw new Error("Kết quả không hợp lệ.");
-  }
-  return result;
-}
-
-function formatResult(value: number) {
-  return new Intl.NumberFormat("vi-VN", {
-    maximumFractionDigits: 4
-  }).format(value);
-}
-
-export function SimulatorPanel({ expression }: SimulatorPanelProps) {
-  const expressionVariables = useMemo(() => extractIdentifiers(expression), [expression]);
+  const expressionVariables = useMemo(
+    () => getSimulationVariableCodes(expression, simulationExpression, parameters),
+    [expression, parameters, simulationExpression]
+  );
   const availableVariables = useMemo<SimulationVariable[]>(() => {
     return expressionVariables.map((code) => {
       const parameter = parameters.find((item) => item.code === code);
@@ -251,133 +140,275 @@ export function SimulatorPanel({ expression }: SimulatorPanelProps) {
       return {
         code,
         name: parameter?.name ?? code,
-        dataType: parameter?.dataType ?? "Number"
+        dataType: parameter?.dataType ?? "Auto"
       };
     });
-  }, [expressionVariables]);
+  }, [expressionVariables, parameters]);
 
-  const [selectedCodes, setSelectedCodes] = useState<string[]>(() => expressionVariables);
   const [inputValues, setInputValues] = useState<Record<string, string>>(() =>
     Object.fromEntries(
-      availableVariables.map((variable) => [variable.code, defaultValues[variable.code] ?? "0"])
+      availableVariables.map((variable) => [variable.code, getDefaultInputValue(variable)])
     )
   );
-  const [result, setResult] = useState<number | null>(null);
+  const [result, setResult] = useState<ExpressionValue | undefined>(undefined);
   const [error, setError] = useState<string | null>(null);
+  const [importMessage, setImportMessage] = useState<string | null>(null);
+  const [excelAction, setExcelAction] = useState<"download" | "upload" | null>(null);
 
   useEffect(() => {
     if (expressionVariables.length === 0) {
       return;
     }
 
-    setSelectedCodes(expressionVariables);
     setInputValues((current) => ({
       ...Object.fromEntries(
-        expressionVariables.map((code) => [code, defaultValues[code] ?? current[code] ?? "0"])
+        availableVariables.map((variable) => [
+          variable.code,
+          getDefaultInputValue(variable, current[variable.code])
+        ])
       ),
       ...current
     }));
-    setResult(null);
+    setResult(undefined);
     setError(null);
-  }, [expressionVariables]);
+    setImportMessage(null);
+  }, [availableVariables, expressionVariables]);
 
-  const selectedVariables = availableVariables.filter((variable) =>
-    selectedCodes.includes(variable.code)
-  );
+  const runSimulation = (
+    valuesSource: Record<string, string> = inputValues,
+    variables: SimulationVariable[] = availableVariables
+  ) => {
+    const values: Record<string, ExpressionValue> = {};
 
-  const updateSelected = (code: string, checked: boolean) => {
-    setSelectedCodes((current) =>
-      checked ? Array.from(new Set([...current, code])) : current.filter((item) => item !== code)
-    );
-    setResult(null);
-    setError(null);
-  };
-
-  const runSimulation = () => {
-    const values: Record<string, number> = {};
-
-    for (const variable of selectedVariables) {
-      const value = Number(inputValues[variable.code]);
-      if (!Number.isFinite(value)) {
-        setResult(null);
-        setError(`Giá trị của ${variable.code} không hợp lệ.`);
-        return;
+    for (const variable of variables) {
+      const rawValue = valuesSource[variable.code]?.trim() ?? "";
+      if (variable.dataType === "Number") {
+        const numberValue = Number(rawValue);
+        if (!Number.isFinite(numberValue)) {
+          setResult(undefined);
+          setError(`Giá trị của ${variable.code} phải là số.`);
+          return;
+        }
+        values[variable.code] = numberValue;
+      } else if (variable.dataType === "Boolean") {
+        if (!/^(true|false)$/i.test(rawValue)) {
+          setResult(undefined);
+          setError(`Giá trị của ${variable.code} phải là true hoặc false.`);
+          return;
+        }
+        values[variable.code] = rawValue.toLowerCase() === "true";
+      } else if (variable.dataType.endsWith("Array")) {
+        const arrayValue = rawValue
+          .split(",")
+          .map((item) => item.trim())
+          .filter(Boolean)
+          .map((item) => variable.dataType === "Number Array" ? Number(item) : item);
+        if (variable.dataType === "Number Array" && arrayValue.some((item) => !Number.isFinite(item))) {
+          setResult(undefined);
+          setError(`Giá trị của ${variable.code} phải là danh sách số, phân tách bằng dấu phẩy.`);
+          return;
+        }
+        values[variable.code] = arrayValue;
+      } else if (variable.dataType === "Auto") {
+        if (/^(true|false)$/i.test(rawValue)) values[variable.code] = rawValue.toLowerCase() === "true";
+        else if (rawValue.toLowerCase() === "null") values[variable.code] = null;
+        else if (rawValue !== "" && Number.isFinite(Number(rawValue))) values[variable.code] = Number(rawValue);
+        else values[variable.code] = rawValue;
+      } else {
+        values[variable.code] = rawValue;
       }
-      values[variable.code] = value;
     }
 
     try {
-      setResult(evaluateExpression(expression, values));
+      setResult(evaluateExpression(simulationExpression, values));
       setError(null);
     } catch (simulationError) {
-      setResult(null);
+      setResult(undefined);
       setError(simulationError instanceof Error ? simulationError.message : "Không thể tính toán.");
+    }
+  };
+
+  const downloadTemplate = async () => {
+    if (availableVariables.length === 0) {
+      setError("Công thức hiện tại không có parameter để tạo template.");
+      return;
+    }
+
+    setExcelAction("download");
+    setError(null);
+    setImportMessage(null);
+
+    try {
+      const { default: ExcelJS } = await import("exceljs");
+      const workbook = new ExcelJS.Workbook();
+      workbook.creator = "Credit Limit Engine";
+      workbook.created = new Date();
+
+      const worksheet = workbook.addWorksheet("Simulation Inputs", {
+        views: [{ state: "frozen", ySplit: 1 }]
+      });
+      const headerRow = worksheet.addRow(availableVariables.map((variable) => variable.code));
+      worksheet.addRow(availableVariables.map(() => null));
+
+      headerRow.height = 24;
+      headerRow.eachCell((cell) => {
+        cell.font = { bold: true, color: { argb: "FFFFFFFF" } };
+        cell.fill = { type: "pattern", pattern: "solid", fgColor: { argb: "FF2563EB" } };
+        cell.alignment = { vertical: "middle", horizontal: "center" };
+        cell.border = {
+          top: { style: "thin", color: { argb: "FFBFDBFE" } },
+          left: { style: "thin", color: { argb: "FFBFDBFE" } },
+          bottom: { style: "thin", color: { argb: "FFBFDBFE" } },
+          right: { style: "thin", color: { argb: "FFBFDBFE" } }
+        };
+      });
+      worksheet.columns.forEach((column) => {
+        column.width = 24;
+      });
+      worksheet.getRow(2).eachCell({ includeEmpty: true }, (cell) => {
+        cell.numFmt = "0.00";
+        cell.fill = { type: "pattern", pattern: "solid", fgColor: { argb: "FFEFF6FF" } };
+      });
+      worksheet.autoFilter = {
+        from: { row: 1, column: 1 },
+        to: { row: 2, column: availableVariables.length }
+      };
+
+      const buffer = await workbook.xlsx.writeBuffer();
+      const blob = new Blob([new Uint8Array(buffer)], {
+        type: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
+      });
+      const url = URL.createObjectURL(blob);
+      const link = document.createElement("a");
+      link.href = url;
+      link.download = `${safeFileName(formulaCode)}-simulation-template.xlsx`;
+      link.click();
+      URL.revokeObjectURL(url);
+    } catch (downloadError) {
+      setError(downloadError instanceof Error ? downloadError.message : "Không thể tạo template Excel.");
+    } finally {
+      setExcelAction(null);
+    }
+  };
+
+  const importTemplate = async (event: ChangeEvent<HTMLInputElement>) => {
+    const file = event.target.files?.[0];
+    event.target.value = "";
+    if (!file) return;
+
+    setExcelAction("upload");
+    setError(null);
+    setImportMessage(null);
+
+    try {
+      const { default: ExcelJS } = await import("exceljs");
+      const workbook = new ExcelJS.Workbook();
+      await workbook.xlsx.load(await file.arrayBuffer());
+      const worksheet = workbook.worksheets[0];
+
+      if (!worksheet) {
+        throw new Error("File Excel không có worksheet dữ liệu.");
+      }
+
+      const columnByCode = new Map<string, number>();
+      worksheet.getRow(1).eachCell((cell, columnNumber) => {
+        const header = cell.text.trim().toLowerCase();
+        if (header) columnByCode.set(header, columnNumber);
+      });
+
+      const missingCodes = availableVariables
+        .map((variable) => variable.code)
+        .filter((code) => !columnByCode.has(code.toLowerCase()));
+      if (missingCodes.length > 0) {
+        throw new Error(`Template thiếu column: ${missingCodes.join(", ")}.`);
+      }
+
+      const importedValues = { ...inputValues };
+      for (const variable of availableVariables) {
+        const columnNumber = columnByCode.get(variable.code.toLowerCase());
+        const cellText = columnNumber ? worksheet.getRow(2).getCell(columnNumber).text.trim() : "";
+        if (!cellText || (variable.dataType === "Number" && !Number.isFinite(Number(cellText)))) {
+          throw new Error(`Giá trị của ${variable.code} tại dòng 2 không hợp lệ.`);
+        }
+        importedValues[variable.code] = cellText;
+      }
+
+      setInputValues(importedValues);
+      setImportMessage(`Đã nhập ${availableVariables.length} giá trị từ ${file.name} và chạy simulator.`);
+      runSimulation(importedValues, availableVariables);
+    } catch (uploadError) {
+      setResult(undefined);
+      setError(uploadError instanceof Error ? uploadError.message : "Không thể đọc template Excel.");
+    } finally {
+      setExcelAction(null);
     }
   };
 
   return (
     <Card className="rounded-lg border-cle-border bg-slate-50 py-0">
       <CardContent className="space-y-4 p-4">
-        <div className="flex items-center justify-between gap-3">
+        <div className="flex flex-wrap items-center justify-between gap-3">
           <div>
-            <h3 className="text-sm font-bold uppercase tracking-wide text-cle-navy">Simulator</h3>
             <p className="mt-1 text-xs text-slate-500">
               Chọn parameter, nhập giá trị và chạy mô phỏng theo biểu thức hiện tại.
             </p>
           </div>
-          <Button
-            type="button"
-            onClick={runSimulation}
-            className="inline-flex h-9 items-center gap-2 rounded bg-cle-blue px-3 text-sm font-semibold text-white hover:bg-blue-700"
-          >
-            <Play size={15} /> Chạy Simulator
-          </Button>
+          <div className="flex flex-wrap items-center justify-end gap-2">
+            <Button
+              type="button"
+              variant="outline"
+              disabled={excelAction !== null || availableVariables.length === 0}
+              onClick={downloadTemplate}
+              className="h-9 gap-2 rounded border-cle-border bg-white px-3 text-xs font-semibold text-slate-700 hover:bg-blue-50 hover:text-cle-blue"
+            >
+              {excelAction === "download" ? <LoaderCircle size={15} className="animate-spin" /> : <Download size={15} />}
+              Download template
+            </Button>
+            <Button
+              type="button"
+              variant="outline"
+              disabled={excelAction !== null || availableVariables.length === 0}
+              onClick={() => uploadInputRef.current?.click()}
+              className="h-9 gap-2 rounded border-cle-border bg-white px-3 text-xs font-semibold text-slate-700 hover:bg-blue-50 hover:text-cle-blue"
+            >
+              {excelAction === "upload" ? <LoaderCircle size={15} className="animate-spin" /> : <Upload size={15} />}
+              Upload
+            </Button>
+            <input
+              ref={uploadInputRef}
+              type="file"
+              accept=".xlsx,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
+              className="sr-only"
+              aria-label="Upload template simulator Excel"
+              onChange={importTemplate}
+            />
+            <Button
+              type="button"
+              onClick={() => runSimulation()}
+              className="inline-flex h-9 items-center gap-2 rounded bg-cle-blue px-3 text-sm font-semibold text-white hover:bg-blue-700"
+            >
+              <Play size={15} /> Chạy Simulator
+            </Button>
+          </div>
         </div>
 
-        <div className="grid grid-cols-[minmax(0,0.9fr)_minmax(0,1.1fr)] gap-4">
-          <div className="rounded border border-cle-border bg-white p-3">
-            <div className="mb-2 text-xs font-semibold uppercase tracking-wide text-slate-500">
-              Parameter đầu vào
-            </div>
-            <div className="max-h-64 space-y-2 overflow-y-auto pr-1">
-              {availableVariables.length === 0 && (
-                <div className="rounded border border-dashed border-cle-border px-3 py-4 text-xs text-slate-500">
-                  Biểu thức hiện tại chưa có parameter đầu vào.
-                </div>
-              )}
-              {availableVariables.map((variable) => (
-                <Label
-                  key={variable.code}
-                  className="flex cursor-pointer items-start gap-2 rounded px-2 py-1.5 hover:bg-slate-50"
-                >
-                  <Checkbox
-                    checked={selectedCodes.includes(variable.code)}
-                    onCheckedChange={(checked) => updateSelected(variable.code, checked === true)}
-                    className="mt-0.5"
-                  />
-                  <span className="min-w-0">
-                    <span className="block truncate font-mono text-xs font-semibold text-cle-blue">
-                      {variable.code}
-                    </span>
-                    <span className="block truncate text-xs text-slate-500">{variable.name}</span>
-                  </span>
-                </Label>
-              ))}
-            </div>
-          </div>
+        <div className="flex items-start gap-2 rounded border border-blue-200 bg-blue-50 px-3 py-2 text-xs text-blue-800">
+          <FileSpreadsheet size={15} className="mt-0.5 shrink-0" />
+          Template dùng header là tên biến. Nhập giá trị tại dòng 2 rồi upload để tự điền và chạy simulator.
+        </div>
 
-          <div className="space-y-3">
-            <div className="grid grid-cols-2 gap-3">
-              {selectedVariables.length === 0 && (
-                <div className="col-span-2 rounded border border-dashed border-cle-border bg-white px-3 py-4 text-sm text-slate-500">
+        <div className="space-y-3">
+            <div className="grid grid-cols-3 gap-3">
+              {availableVariables.length === 0 && (
+                <div className="col-span-3 rounded border border-dashed border-cle-border bg-white px-3 py-4 text-sm text-slate-500">
                   Chưa có parameter để nhập giá trị.
                 </div>
               )}
-              {selectedVariables.map((variable) => (
+              {availableVariables.map((variable) => (
                 <Label key={variable.code} className="block space-y-1">
                   <span className="text-xs font-semibold text-slate-600">{variable.code}</span>
                   <Input
-                    type="number"
+                    type={variable.dataType === "Number" ? "number" : "text"}
                     className={inputClass}
                     value={inputValues[variable.code] ?? ""}
                     onChange={(event) => {
@@ -385,7 +416,7 @@ export function SimulatorPanel({ expression }: SimulatorPanelProps) {
                         ...current,
                         [variable.code]: event.target.value
                       }));
-                      setResult(null);
+                      setResult(undefined);
                       setError(null);
                     }}
                   />
@@ -400,12 +431,12 @@ export function SimulatorPanel({ expression }: SimulatorPanelProps) {
                   Giá trị cuối cùng
                 </div>
                 <div className="mt-2 text-2xl font-bold text-cle-ink">
-                  {result === null ? "-" : formatResult(result)}
+                  {result === undefined ? "-" : formatResult(result)}
                 </div>
+                {importMessage && <div className="mt-2 text-xs font-semibold text-emerald-700">{importMessage}</div>}
                 {error && <div className="mt-2 text-xs font-semibold text-red-600">{error}</div>}
               </CardContent>
             </Card>
-          </div>
         </div>
       </CardContent>
     </Card>
