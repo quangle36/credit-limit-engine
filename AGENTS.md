@@ -1,5 +1,11 @@
 # AGENTS.md
 
+## Purpose
+
+This file provides the primary instructions for coding agents working on this repository.
+
+Agents must read this file and the relevant files in `docs` before making changes.
+
 ## Project Guidelines for Codex
 
 This file defines the default development rules for this project.
@@ -799,3 +805,118 @@ For every UI task, Codex must assume:
 * Use the simplest appropriate state management.
 * Keep code typed, clean, accessible, and consistent.
 * Do not create custom UI when an official shadcn/ui component is available.
+
+---
+
+## Must follow
+
+- Follow the existing project structure and coding conventions.
+- Reuse existing components, hooks, services, and utilities before creating new ones.
+- Do not call APIs directly inside UI components if a service/API layer already exists.
+- Do not hard-code base URLs, tokens, secrets, permissions, or environment-specific values.
+- Do not introduce a new state management library unless explicitly requested.
+- Do not introduce a new UI library unless explicitly requested.
+- Do not modify global config unless necessary for the task.
+- Do not rewrite large parts of the codebase without approval.
+- Keep changes minimal, focused, and easy to review.
+- If the project uses TypeScript, avoid `any` unless there is no better option and explain why.
+
+## Workflow for coding agents
+
+Before implementing:
+
+1. Read `AGENTS.md`.
+2. Read relevant files in `docs`.
+3. Search for similar features/components/services in the codebase.
+4. Follow the existing pattern.
+
+When implementing:
+
+1. Keep the scope limited to the requested task.
+2. Reuse existing shared components.
+3. Use the existing API/service pattern.
+4. Add loading, error, empty state where relevant.
+5. Add or update types/interfaces if needed.
+6. Keep naming consistent with the current codebase.
+
+After implementing:
+
+1. Run lint/test/build if available.
+2. Update related documentation.
+3. Update `docs/implementation-log.md` only when the user explicitly requests it.
+4. Mention any known issues or follow-up work.
+## Documentation structure
+
+This repository uses the following documentation files:
+
+* `AGENTS.md`
+
+  * Main instruction file for coding agents.
+  * Contains stable rules, workflow, coding constraints, and documentation update rules.
+  * Must stay concise.
+  * Do not use this file as an implementation changelog.
+
+* `docs/agent-handover.md`
+
+  * Codebase handover guide for agents and developers.
+  * Explains how to add features, pages, APIs, components, forms, and maintain existing patterns.
+
+* `docs/implementation-log.md`
+
+  * Short implementation history for coding agents.
+  * Add or update entries only when the user explicitly requests an implementation log update.
+  * Do not write to this file automatically after a feature, bug fix, refactor, or prompt.
+  * Keep entries concise and practical.
+  * Move old entries to an archive section if the file becomes too long.
+
+* `docs/codebase-overview.md`
+
+  * Project architecture, tech stack, folder structure, modules, routes, APIs, and environment variables.
+
+* `docs/setup-and-deploy.md`
+
+  * Setup, local run, build, test, environment config, and deployment notes.
+
+* `docs/review-notes.md`
+
+  * Technical debt, risks, known issues, quick wins, and improvement priorities.
+
+## Documentation update rule
+
+When implementing or updating a feature, agents must update the related documentation.
+
+* If changing coding rules, conventions, workflow, or agent constraints:
+
+  * Update `AGENTS.md`.
+
+* If adding or changing a feature/module:
+
+  * Update `docs/codebase-overview.md`.
+
+* If adding or changing a route/page:
+
+  * Update `docs/codebase-overview.md`.
+
+* If adding or changing an API/service:
+
+  * Update `docs/codebase-overview.md`.
+  * Update `docs/agent-handover.md` if the API pattern changes.
+
+* If changing component, hook, form, auth, permission, loading/error, or state management patterns:
+
+  * Update `docs/agent-handover.md`.
+
+* If changing environment variables, scripts, build config, or deployment config:
+
+  * Update `docs/setup-and-deploy.md`.
+  * Update `docs/README.md` if the command is important.
+
+* If discovering technical debt, workaround, known issue, or risk:
+
+  * Update `docs/review-notes.md`.
+
+Do not create new documentation files unless necessary.
+
+Never write secrets, tokens, passwords, private keys, or production credentials into documentation.
+
+Only update `docs/implementation-log.md` when the user explicitly requests it. Do not update it automatically after each prompt or implementation. Do not store implementation logs in `AGENTS.md`.

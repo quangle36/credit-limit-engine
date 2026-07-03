@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState, type ChangeEvent } from "react";
-import { Calculator, Download, FileSpreadsheet, LoaderCircle, Play, Upload } from "lucide-react";
+import { Calculator, Download, FileSpreadsheet, LoaderCircle, Play, RotateCcw, Upload } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
@@ -21,6 +21,14 @@ type SimulationVariable = {
   code: string;
   name: string;
   dataType: string;
+  value: Parameter["value"];
+};
+
+type ProcessedExcelFile = {
+  bytes: Uint8Array;
+  fileName: string;
+  caseCount: number;
+  errorCount: number;
 };
 
 const inputClass =
@@ -50,13 +58,21 @@ const defaultValues: Record<string, string> = {
   risk_multiplier: "0.85",
   tenure_months: "36",
   test_cap_limit: "300000000",
+  test_decimal_value: "123.456",
+  test_divisor: "2",
+  test_end_date: "2026-07-02",
   test_fallback_limit: "50000000",
   test_floor_limit: "100000000",
   test_multiplier: "0.8",
+  test_multiple: "5",
   test_optional_value: "PRESENT",
   test_score: "750",
   test_segment: "VIP",
+  test_start_date: "2026-01-01",
   test_status: "ACTIVE",
+  test_value_a: "120",
+  test_value_b: "30",
+  test_value_c: "10",
   total_outstanding_debt: "60000000",
   verified_asset_value: "250000000"
 };
@@ -110,9 +126,21 @@ function formatResult(value: ExpressionValue) {
   return String(value);
 }
 
+function toExcelResult(value: ExpressionValue): string | number | boolean {
+  if (Array.isArray(value)) return value.join(", ");
+  if (value === null) return "null";
+  return value;
+}
+
 function getDefaultInputValue(variable: SimulationVariable, currentValue?: string) {
-  if (defaultValues[variable.code] !== undefined) return defaultValues[variable.code];
   if (currentValue !== undefined) return currentValue;
+  if (variable.value !== null) {
+    if (Array.isArray(variable.value)) {
+      return variable.value.join(", ");
+    }
+    return String(variable.value);
+  }
+  if (defaultValues[variable.code] !== undefined) return defaultValues[variable.code];
   if (variable.dataType === "Boolean") return "false";
   if (variable.dataType === "Number") return "0";
   return "";
@@ -120,6 +148,62 @@ function getDefaultInputValue(variable: SimulationVariable, currentValue?: strin
 
 function safeFileName(value: string) {
   return value.trim().replace(/[^a-zA-Z0-9_-]+/g, "-").replace(/^-+|-+$/g, "") || "formula";
+}
+
+function parseSimulationValues(
+  valuesSource: Record<string, string>,
+  variables: SimulationVariable[]
+): Record<string, ExpressionValue> {
+  const values: Record<string, ExpressionValue> = {};
+
+  for (const variable of variables) {
+    const rawValue = valuesSource[variable.code]?.trim() ?? "";
+    if (variable.dataType === "Number") {
+      const numberValue = Number(rawValue);
+      if (rawValue === "" || !Number.isFinite(numberValue)) {
+        throw new Error(`Giá trị của ${variable.code} phải là số.`);
+      }
+      values[variable.code] = numberValue;
+    } else if (variable.dataType === "Boolean") {
+      if (!/^(true|false)$/i.test(rawValue)) {
+        throw new Error(`Giá trị của ${variable.code} phải là true hoặc false.`);
+      }
+      values[variable.code] = rawValue.toLowerCase() === "true";
+    } else if (variable.dataType.endsWith("Array")) {
+      const arrayValue = rawValue
+        .split(",")
+        .map((item) => item.trim())
+        .filter(Boolean)
+        .map((item) => variable.dataType === "Number Array" ? Number(item) : item);
+      if (variable.dataType === "Number Array" && arrayValue.some((item) => !Number.isFinite(item))) {
+        throw new Error(`Giá trị của ${variable.code} phải là danh sách số, phân tách bằng dấu phẩy.`);
+      }
+      values[variable.code] = arrayValue;
+    } else if (variable.dataType === "Auto") {
+      if (/^(true|false)$/i.test(rawValue)) values[variable.code] = rawValue.toLowerCase() === "true";
+      else if (rawValue.toLowerCase() === "null") values[variable.code] = null;
+      else if (rawValue !== "" && Number.isFinite(Number(rawValue))) values[variable.code] = Number(rawValue);
+      else values[variable.code] = rawValue;
+    } else {
+      values[variable.code] = rawValue;
+    }
+  }
+
+  return values;
+}
+
+function downloadExcelBytes(bytes: Uint8Array, fileName: string) {
+  const arrayBuffer = new ArrayBuffer(bytes.byteLength);
+  new Uint8Array(arrayBuffer).set(bytes);
+  const blob = new Blob([arrayBuffer], {
+    type: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
+  });
+  const url = URL.createObjectURL(blob);
+  const link = document.createElement("a");
+  link.href = url;
+  link.download = fileName;
+  link.click();
+  URL.revokeObjectURL(url);
 }
 
 export function SimulatorPanel({ expression, formulaCode }: SimulatorPanelProps) {
@@ -140,7 +224,8 @@ export function SimulatorPanel({ expression, formulaCode }: SimulatorPanelProps)
       return {
         code,
         name: parameter?.name ?? code,
-        dataType: parameter?.dataType ?? "Auto"
+        dataType: parameter?.dataType ?? "Auto",
+        value: parameter?.value ?? null
       };
     });
   }, [expressionVariables, parameters]);
@@ -154,6 +239,7 @@ export function SimulatorPanel({ expression, formulaCode }: SimulatorPanelProps)
   const [error, setError] = useState<string | null>(null);
   const [importMessage, setImportMessage] = useState<string | null>(null);
   const [excelAction, setExcelAction] = useState<"download" | "upload" | null>(null);
+  const [processedExcelFile, setProcessedExcelFile] = useState<ProcessedExcelFile | null>(null);
 
   useEffect(() => {
     if (expressionVariables.length === 0) {
@@ -172,60 +258,29 @@ export function SimulatorPanel({ expression, formulaCode }: SimulatorPanelProps)
     setResult(undefined);
     setError(null);
     setImportMessage(null);
+    setProcessedExcelFile(null);
   }, [availableVariables, expressionVariables]);
 
   const runSimulation = (
     valuesSource: Record<string, string> = inputValues,
     variables: SimulationVariable[] = availableVariables
   ) => {
-    const values: Record<string, ExpressionValue> = {};
-
-    for (const variable of variables) {
-      const rawValue = valuesSource[variable.code]?.trim() ?? "";
-      if (variable.dataType === "Number") {
-        const numberValue = Number(rawValue);
-        if (!Number.isFinite(numberValue)) {
-          setResult(undefined);
-          setError(`Giá trị của ${variable.code} phải là số.`);
-          return;
-        }
-        values[variable.code] = numberValue;
-      } else if (variable.dataType === "Boolean") {
-        if (!/^(true|false)$/i.test(rawValue)) {
-          setResult(undefined);
-          setError(`Giá trị của ${variable.code} phải là true hoặc false.`);
-          return;
-        }
-        values[variable.code] = rawValue.toLowerCase() === "true";
-      } else if (variable.dataType.endsWith("Array")) {
-        const arrayValue = rawValue
-          .split(",")
-          .map((item) => item.trim())
-          .filter(Boolean)
-          .map((item) => variable.dataType === "Number Array" ? Number(item) : item);
-        if (variable.dataType === "Number Array" && arrayValue.some((item) => !Number.isFinite(item))) {
-          setResult(undefined);
-          setError(`Giá trị của ${variable.code} phải là danh sách số, phân tách bằng dấu phẩy.`);
-          return;
-        }
-        values[variable.code] = arrayValue;
-      } else if (variable.dataType === "Auto") {
-        if (/^(true|false)$/i.test(rawValue)) values[variable.code] = rawValue.toLowerCase() === "true";
-        else if (rawValue.toLowerCase() === "null") values[variable.code] = null;
-        else if (rawValue !== "" && Number.isFinite(Number(rawValue))) values[variable.code] = Number(rawValue);
-        else values[variable.code] = rawValue;
-      } else {
-        values[variable.code] = rawValue;
-      }
-    }
-
     try {
+      const values = parseSimulationValues(valuesSource, variables);
       setResult(evaluateExpression(simulationExpression, values));
       setError(null);
     } catch (simulationError) {
       setResult(undefined);
       setError(simulationError instanceof Error ? simulationError.message : "Không thể tính toán.");
     }
+  };
+
+  const clearAllInputs = () => {
+    setInputValues(Object.fromEntries(availableVariables.map((variable) => [variable.code, ""])));
+    setResult(undefined);
+    setError(null);
+    setImportMessage(null);
+    setProcessedExcelFile(null);
   };
 
   const downloadTemplate = async () => {
@@ -275,15 +330,10 @@ export function SimulatorPanel({ expression, formulaCode }: SimulatorPanelProps)
       };
 
       const buffer = await workbook.xlsx.writeBuffer();
-      const blob = new Blob([new Uint8Array(buffer)], {
-        type: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
-      });
-      const url = URL.createObjectURL(blob);
-      const link = document.createElement("a");
-      link.href = url;
-      link.download = `${safeFileName(formulaCode)}-simulation-template.xlsx`;
-      link.click();
-      URL.revokeObjectURL(url);
+      downloadExcelBytes(
+        new Uint8Array(buffer),
+        `${safeFileName(formulaCode)}-simulation-template.xlsx`
+      );
     } catch (downloadError) {
       setError(downloadError instanceof Error ? downloadError.message : "Không thể tạo template Excel.");
     } finally {
@@ -299,6 +349,7 @@ export function SimulatorPanel({ expression, formulaCode }: SimulatorPanelProps)
     setExcelAction("upload");
     setError(null);
     setImportMessage(null);
+    setProcessedExcelFile(null);
 
     try {
       const { default: ExcelJS } = await import("exceljs");
@@ -323,19 +374,87 @@ export function SimulatorPanel({ expression, formulaCode }: SimulatorPanelProps)
         throw new Error(`Template thiếu column: ${missingCodes.join(", ")}.`);
       }
 
-      const importedValues = { ...inputValues };
-      for (const variable of availableVariables) {
-        const columnNumber = columnByCode.get(variable.code.toLowerCase());
-        const cellText = columnNumber ? worksheet.getRow(2).getCell(columnNumber).text.trim() : "";
-        if (!cellText || (variable.dataType === "Number" && !Number.isFinite(Number(cellText)))) {
-          throw new Error(`Giá trị của ${variable.code} tại dòng 2 không hợp lệ.`);
+      const caseRows: Array<{ rowNumber: number; values: Record<string, string> }> = [];
+      for (let rowNumber = 2; rowNumber <= worksheet.actualRowCount; rowNumber += 1) {
+        const values = Object.fromEntries(
+          availableVariables.map((variable) => {
+            const columnNumber = columnByCode.get(variable.code.toLowerCase());
+            return [variable.code, columnNumber ? worksheet.getRow(rowNumber).getCell(columnNumber).text.trim() : ""];
+          })
+        );
+        if (Object.values(values).some((value) => value !== "")) {
+          caseRows.push({ rowNumber, values });
         }
-        importedValues[variable.code] = cellText;
       }
 
-      setInputValues(importedValues);
-      setImportMessage(`Đã nhập ${availableVariables.length} giá trị từ ${file.name} và chạy simulator.`);
-      runSimulation(importedValues, availableVariables);
+      if (caseRows.length === 0) {
+        throw new Error("File Excel chưa có case dữ liệu nào từ dòng 2.");
+      }
+
+      let existingResultColumnNumber: number | undefined;
+      worksheet.getRow(1).eachCell((cell, columnNumber) => {
+        if (cell.text.trim().toLowerCase() === "kết quả") {
+          existingResultColumnNumber = columnNumber;
+        }
+      });
+      if (existingResultColumnNumber !== undefined) {
+        worksheet.spliceColumns(existingResultColumnNumber, 1);
+      }
+
+      const resultColumnNumber = worksheet.actualColumnCount + 1;
+      const resultHeader = worksheet.getRow(1).getCell(resultColumnNumber);
+      resultHeader.value = "Kết quả";
+      resultHeader.font = { bold: true, color: { argb: "FFFFFFFF" } };
+      resultHeader.fill = { type: "pattern", pattern: "solid", fgColor: { argb: "FF059669" } };
+      resultHeader.alignment = { vertical: "middle", horizontal: "center" };
+      resultHeader.border = {
+        top: { style: "thin", color: { argb: "FFA7F3D0" } },
+        left: { style: "thin", color: { argb: "FFA7F3D0" } },
+        bottom: { style: "thin", color: { argb: "FFA7F3D0" } },
+        right: { style: "thin", color: { argb: "FFA7F3D0" } }
+      };
+      worksheet.getColumn(resultColumnNumber).width = 28;
+
+      let errorCount = 0;
+      let firstCaseResult: ExpressionValue | undefined;
+
+      for (const [caseIndex, caseRow] of caseRows.entries()) {
+        const resultCell = worksheet.getRow(caseRow.rowNumber).getCell(resultColumnNumber);
+        try {
+          const parsedValues = parseSimulationValues(caseRow.values, availableVariables);
+          const caseResult = evaluateExpression(simulationExpression, parsedValues);
+          resultCell.value = toExcelResult(caseResult);
+          resultCell.font = { color: { argb: "FF047857" } };
+          resultCell.fill = { type: "pattern", pattern: "solid", fgColor: { argb: "FFECFDF5" } };
+          if (caseIndex === 0) firstCaseResult = caseResult;
+        } catch (caseError) {
+          errorCount += 1;
+          resultCell.value = `Lỗi: ${caseError instanceof Error ? caseError.message : "Không thể tính toán."}`;
+          resultCell.font = { color: { argb: "FFB91C1C" } };
+          resultCell.fill = { type: "pattern", pattern: "solid", fgColor: { argb: "FFFEF2F2" } };
+        }
+        resultCell.alignment = { vertical: "middle", wrapText: true };
+      }
+
+      worksheet.autoFilter = {
+        from: { row: 1, column: 1 },
+        to: { row: Math.max(2, worksheet.actualRowCount), column: worksheet.actualColumnCount }
+      };
+
+      const outputBuffer = await workbook.xlsx.writeBuffer();
+      const processedFile: ProcessedExcelFile = {
+        bytes: new Uint8Array(outputBuffer),
+        fileName: `${safeFileName(formulaCode)}-simulation-result.xlsx`,
+        caseCount: caseRows.length,
+        errorCount
+      };
+      setProcessedExcelFile(processedFile);
+
+      setInputValues((current) => ({ ...current, ...caseRows[0].values }));
+      setResult(firstCaseResult);
+      setImportMessage(
+        `Đã xử lý ${caseRows.length} case từ ${file.name}${errorCount > 0 ? `, có ${errorCount} case lỗi` : ""}.`
+      );
     } catch (uploadError) {
       setResult(undefined);
       setError(uploadError instanceof Error ? uploadError.message : "Không thể đọc template Excel.");
@@ -374,6 +493,16 @@ export function SimulatorPanel({ expression, formulaCode }: SimulatorPanelProps)
               {excelAction === "upload" ? <LoaderCircle size={15} className="animate-spin" /> : <Upload size={15} />}
               Upload
             </Button>
+            {processedExcelFile ? (
+              <Button
+                type="button"
+                variant="outline"
+                onClick={() => downloadExcelBytes(processedExcelFile.bytes, processedExcelFile.fileName)}
+                className="h-9 gap-2 rounded border-emerald-300 bg-emerald-50 px-3 text-xs font-semibold text-emerald-700 hover:bg-emerald-100 hover:text-emerald-800"
+              >
+                <Download size={15} /> Download kết quả
+              </Button>
+            ) : null}
             <input
               ref={uploadInputRef}
               type="file"
@@ -382,6 +511,15 @@ export function SimulatorPanel({ expression, formulaCode }: SimulatorPanelProps)
               aria-label="Upload template simulator Excel"
               onChange={importTemplate}
             />
+            <Button
+              type="button"
+              variant="outline"
+              disabled={availableVariables.length === 0}
+              onClick={clearAllInputs}
+              className="h-9 gap-2 rounded border-cle-border bg-white px-3 text-xs font-semibold text-slate-700 hover:bg-slate-100 hover:text-cle-ink"
+            >
+              <RotateCcw size={15} />Reset
+            </Button>
             <Button
               type="button"
               onClick={() => runSimulation()}
@@ -394,7 +532,8 @@ export function SimulatorPanel({ expression, formulaCode }: SimulatorPanelProps)
 
         <div className="flex items-start gap-2 rounded border border-blue-200 bg-blue-50 px-3 py-2 text-xs text-blue-800">
           <FileSpreadsheet size={15} className="mt-0.5 shrink-0" />
-          Template dùng header là tên biến. Nhập giá trị tại dòng 2 rồi upload để tự điền và chạy simulator.
+          Template dùng header là tên biến. Mỗi dòng từ dòng 2 tương ứng một case; sau khi upload,
+          hệ thống sẽ thêm cột Kết quả ở ngoài cùng bên phải và cho phép tải file đã xử lý.
         </div>
 
         <div className="space-y-3">
@@ -434,6 +573,11 @@ export function SimulatorPanel({ expression, formulaCode }: SimulatorPanelProps)
                   {result === undefined ? "-" : formatResult(result)}
                 </div>
                 {importMessage && <div className="mt-2 text-xs font-semibold text-emerald-700">{importMessage}</div>}
+                {processedExcelFile && (
+                  <div className="mt-1 text-xs text-slate-500">
+                    {processedExcelFile.caseCount - processedExcelFile.errorCount} thành công · {processedExcelFile.errorCount} lỗi
+                  </div>
+                )}
                 {error && <div className="mt-2 text-xs font-semibold text-red-600">{error}</div>}
               </CardContent>
             </Card>

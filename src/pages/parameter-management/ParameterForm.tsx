@@ -1,4 +1,9 @@
-import type { Parameter, Status } from "../../types";
+import type {
+  Parameter,
+  ParameterDataType,
+  ParameterMode,
+  ParameterValue
+} from "../../types";
 import { useMemo, useState, type ReactNode } from "react";
 import { ExpressionEditor } from "@/components/ExpressionEditor";
 import { Button } from "@/components/ui/button";
@@ -19,11 +24,13 @@ import {
   SelectValue
 } from "@/components/ui/select";
 import { Textarea } from "@/components/ui/textarea";
+import { Switch } from "@/components/ui/switch";
 
 type ParameterFormProps = {
   open: boolean;
   parameter?: Parameter | null;
   availableParameters: Parameter[];
+  lockProtectedFields?: boolean;
   onOpenChange: (open: boolean) => void;
   onCancel: () => void;
   onSave: (parameter: Parameter) => void;
@@ -47,10 +54,51 @@ function Field({
 const inputClass =
   "h-10 w-full rounded border border-cle-border bg-white px-3 text-sm text-cle-ink outline-none focus:border-cle-blue focus:ring-2 focus:ring-blue-100";
 
+const parameterDataTypes: ParameterDataType[] = [
+  "Number",
+  "String",
+  "Boolean",
+  "String Array",
+  "Number Array",
+  "Date"
+];
+
+function formatParameterValue(value: ParameterValue, dataType: ParameterDataType) {
+  if (value === null) return "";
+  if (dataType === "String Array" || dataType === "Number Array") {
+    return Array.isArray(value) ? value.join(", ") : String(value);
+  }
+  return String(value);
+}
+
+function parseParameterValue(value: string, dataType: ParameterDataType): ParameterValue {
+  const trimmedValue = value.trim();
+
+  if (dataType === "Number") {
+    if (!trimmedValue) return null;
+    const numberValue = Number(trimmedValue);
+    if (!Number.isFinite(numberValue)) throw new Error("Giá trị phải là một số hợp lệ.");
+    return numberValue;
+  }
+  if (dataType === "Boolean") return trimmedValue === "true";
+  if (dataType === "String Array") {
+    return value.split(",").map((item) => item.trim()).filter(Boolean);
+  }
+  if (dataType === "Number Array") {
+    const numberValues = value.split(",").map((item) => item.trim()).filter(Boolean).map(Number);
+    if (numberValues.some((item) => !Number.isFinite(item))) {
+      throw new Error("Number Array chỉ nhận các số phân tách bằng dấu phẩy.");
+    }
+    return numberValues;
+  }
+  return value;
+}
+
 export function ParameterForm({
   open,
   parameter,
   availableParameters,
+  lockProtectedFields = false,
   onOpenChange,
   onCancel,
   onSave
@@ -61,6 +109,8 @@ export function ParameterForm({
       name: "",
       group: "",
       dataType: "Number",
+      mode: "FIXED",
+      value: null,
       status: "ACTIVE",
       updatedAt: "",
       description: "",
@@ -68,6 +118,9 @@ export function ParameterForm({
       effectiveFrom: ""
     }
   );
+  const [valueDraft, setValueDraft] = useState(() => formatParameterValue(form.value, form.dataType));
+  const [valueError, setValueError] = useState<string | null>(null);
+  const [modeError, setModeError] = useState<string | null>(null);
   const [isExpressionValid, setIsExpressionValid] = useState<boolean | null>(null);
 
   const updateField = <K extends keyof Parameter>(key: K, value: Parameter[K]) => {
@@ -77,6 +130,71 @@ export function ParameterForm({
     () => availableParameters.filter((item) => item.code !== form.code),
     [availableParameters, form.code]
   );
+  const parameterGroups = useMemo(
+    () => Array.from(new Set(availableParameters.map((item) => item.group.trim()).filter(Boolean)))
+      .sort((left, right) => left.localeCompare(right)),
+    [availableParameters]
+  );
+
+  const handleDataTypeChange = (dataType: ParameterDataType) => {
+    updateField("dataType", dataType);
+    setValueDraft(dataType === "Boolean" ? "false" : "");
+    setValueError(null);
+  };
+
+  const handleModeChange = (mode: ParameterMode) => {
+    updateField("mode", mode);
+    setValueError(null);
+    setModeError(null);
+    setIsExpressionValid(null);
+  };
+
+  const renderValueInput = () => {
+    if (form.dataType === "Boolean") {
+      return (
+        <Select value={valueDraft || "false"} onValueChange={(value) => {
+          setValueDraft(value);
+          setValueError(null);
+        }}>
+          <SelectTrigger className={inputClass}><SelectValue /></SelectTrigger>
+          <SelectContent>
+            <SelectItem value="true">true</SelectItem>
+            <SelectItem value="false">false</SelectItem>
+          </SelectContent>
+        </Select>
+      );
+    }
+
+    if (["String Array", "Number Array"].includes(form.dataType)) {
+      const placeholder = form.dataType === "String Array"
+        ? "VIP, PRIORITY, STANDARD"
+        : "10, 20, 30";
+
+      return (
+        <Textarea
+          className="min-h-20 w-full rounded border border-cle-border bg-white px-3 py-2 font-mono text-sm text-cle-ink outline-none focus:border-cle-blue focus:ring-2 focus:ring-blue-100"
+          value={valueDraft}
+          placeholder={placeholder}
+          onChange={(event) => {
+            setValueDraft(event.target.value);
+            setValueError(null);
+          }}
+        />
+      );
+    }
+
+    return (
+      <Input
+        type={form.dataType === "Number" ? "number" : form.dataType === "Date" ? "date" : "text"}
+        className={inputClass}
+        value={valueDraft}
+        onChange={(event) => {
+          setValueDraft(event.target.value);
+          setValueError(null);
+        }}
+      />
+    );
+  };
 
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
@@ -90,7 +208,28 @@ export function ParameterForm({
           className="flex min-h-0 flex-1 flex-col"
           onSubmit={(event) => {
             event.preventDefault();
-            onSave(form);
+
+            if (form.mode === "EXPRESSION") {
+              if (!form.ruleMapping.trim()) {
+                setModeError("Vui lòng nhập công thức tính biến.");
+                return;
+              }
+              setModeError(null);
+              onSave({ ...form, value: null });
+              return;
+            }
+
+            try {
+              const value = parseParameterValue(valueDraft, form.dataType);
+              if (value === null || value === "") {
+                throw new Error("Vui lòng nhập giá trị cố định.");
+              }
+              setValueError(null);
+              setModeError(null);
+              onSave({ ...form, value, ruleMapping: "" });
+            } catch (error) {
+              setValueError(error instanceof Error ? error.message : "Giá trị tham số không hợp lệ.");
+            }
           }}
         >
           <div className="min-h-0 flex-1 overflow-y-auto overflow-x-hidden p-6 scrollbar-thin">
@@ -103,32 +242,62 @@ export function ParameterForm({
                   <Input className={inputClass} value={form.name} onChange={(event) => updateField("name", event.target.value)} />
                 </Field>
                 <Field label="Nhóm tham số">
-                  <Input className={inputClass} value={form.group} onChange={(event) => updateField("group", event.target.value)} />
-                </Field>
-                <Field label="Kiểu dữ liệu">
-                  <Select value={form.dataType} onValueChange={(value) => updateField("dataType", value)}>
-                    <SelectTrigger className={inputClass}><SelectValue /></SelectTrigger>
+                  <Select value={form.group} onValueChange={(value) => updateField("group", value)}>
+                    <SelectTrigger className={inputClass}>
+                      <SelectValue placeholder="Chọn nhóm tham số" />
+                    </SelectTrigger>
                     <SelectContent>
-                      {["Number", "String", "Boolean", "String Array", "Number Array"].map((item) => (
-                        <SelectItem key={item} value={item}>{item}</SelectItem>
+                      {parameterGroups.map((group) => (
+                        <SelectItem key={group} value={group}>{group}</SelectItem>
                       ))}
                     </SelectContent>
                   </Select>
                 </Field>
-                <Field label="Trạng thái">
-                  <Select value={form.status} onValueChange={(value) => updateField("status", value as Status)}>
+                <Field label="Kiểu dữ liệu">
+                  <Select disabled={lockProtectedFields} value={form.dataType} onValueChange={(value) => handleDataTypeChange(value as ParameterDataType)}>
                     <SelectTrigger className={inputClass}><SelectValue /></SelectTrigger>
                     <SelectContent>
-                      {["ACTIVE", "PENDING", "INACTIVE"].map((item) => (
+                      {parameterDataTypes.map((item) => (
                         <SelectItem key={item} value={item}>{item}</SelectItem>
                       ))}
                     </SelectContent>
                   </Select>
                 </Field>
                 <Field label="Hiệu lực từ ngày">
-                  <Input type="date" className={inputClass} value={form.effectiveFrom} onChange={(event) => updateField("effectiveFrom", event.target.value)} />
+                  <Input disabled={lockProtectedFields} type="date" className={inputClass} value={form.effectiveFrom} onChange={(event) => updateField("effectiveFrom", event.target.value)} />
                 </Field>
               </div>
+              <Field label="Cơ chế xác định biến">
+                <div className="flex items-center justify-between gap-4 rounded border border-cle-border bg-slate-50 px-4 py-3">
+                  <div className={form.mode === "FIXED" ? "text-cle-blue" : "text-slate-500"}>
+                    <div className="text-sm font-semibold">Dựa vào giá trị cố định</div>
+                    <div className="text-xs">Nhập trực tiếp giá trị theo kiểu dữ liệu.</div>
+                  </div>
+                  <Switch
+                    disabled={lockProtectedFields}
+                    checked={form.mode === "EXPRESSION"}
+                    onCheckedChange={(checked) => handleModeChange(checked ? "EXPRESSION" : "FIXED")}
+                    aria-label="Chuyển giữa giá trị cố định và công thức tính biến"
+                  />
+                  <div className={form.mode === "EXPRESSION" ? "text-cle-blue" : "text-slate-500"}>
+                    <div className="text-sm font-semibold">Dựa vào công thức</div>
+                    <div className="text-xs">Nhập biểu thức dựa vào các tham số khác.</div>
+                  </div>
+                </div>
+              </Field>
+              {form.mode === "FIXED" ? (
+                <Field label="Giá trị cố định">
+                  {renderValueInput()}
+                  <p className="text-xs text-slate-500">
+                    {form.dataType.endsWith("Array")
+                        ? "Phân tách các phần tử bằng dấu phẩy."
+                        : form.dataType === "Date"
+                          ? "Định dạng YYYY-MM-DD."
+                          : "Giá trị được lưu theo đúng kiểu dữ liệu đã chọn."}
+                  </p>
+                  {valueError ? <p className="text-xs font-semibold text-red-600" role="alert">{valueError}</p> : null}
+                </Field>
+              ) : null}
               <Field label="Mô tả">
                 <Textarea
                   className="min-h-24 w-full rounded border border-cle-border bg-white px-3 py-2 text-sm text-cle-ink outline-none focus:border-cle-blue focus:ring-2 focus:ring-blue-100"
@@ -136,17 +305,24 @@ export function ParameterForm({
                   onChange={(event) => updateField("description", event.target.value)}
                 />
               </Field>
-              <Field label="Công thức tính biến">
-                <ExpressionEditor
-                  ariaLabel="Công thức tính biến parameter"
-                  currentParameterCode={form.code}
-                  parameters={expressionParameters}
-                  value={form.ruleMapping}
-                  onChange={(value) => updateField("ruleMapping", value)}
-                  onValidationChange={setIsExpressionValid}
-                  placeholder="if @age >= 18 then (@monthly_income - @total_outstanding_debt) / 12 else 0"
-                />
-              </Field>
+              {form.mode === "EXPRESSION" ? (
+                <Field label="Công thức tính biến">
+                  <ExpressionEditor
+                    ariaLabel="Công thức tính biến parameter"
+                    currentParameterCode={form.code}
+                    parameters={expressionParameters}
+                    value={form.ruleMapping}
+                    onChange={(value) => {
+                      updateField("ruleMapping", value);
+                      setModeError(null);
+                    }}
+                    onValidationChange={setIsExpressionValid}
+                    placeholder="IF(@age >= 18, (@monthly_income - @total_outstanding_debt) / 12, 0)"
+                    required
+                  />
+                  {modeError ? <p className="text-xs font-semibold text-red-600" role="alert">{modeError}</p> : null}
+                </Field>
+              ) : null}
             </div>
           </div>
           <DialogFooter className="mx-0 mb-0 flex-row justify-end gap-3 rounded-none border-t border-cle-border bg-white px-6 py-4">
@@ -158,7 +334,7 @@ export function ParameterForm({
             >
               Hủy
             </Button>
-            <Button disabled={isExpressionValid === false} type="submit" className="h-10 rounded bg-cle-blue px-5 text-sm font-semibold text-white hover:bg-blue-700">
+            <Button disabled={form.mode === "EXPRESSION" && isExpressionValid === false} type="submit" className="h-10 rounded bg-cle-blue px-5 text-sm font-semibold text-white hover:bg-blue-700">
               Lưu
             </Button>
           </DialogFooter>

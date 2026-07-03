@@ -33,10 +33,10 @@ const routePath = (id: AppRouteId) =>
 
 export function Sidebar() {
   const location = useLocation();
-  const activePage = location.pathname.startsWith("/formulas-2")
-    ? "formulas2"
-    : location.pathname.startsWith("/formula-simulation")
+  const activePage = location.pathname.startsWith("/formula-simulation")
       ? "formulaSimulation"
+    : location.pathname.startsWith("/formulas-2")
+      ? "formulas2"
     : location.pathname.startsWith("/formulas")
       ? "formulas"
       : "parameters";
@@ -70,7 +70,7 @@ export function Sidebar() {
         <Button variant="ghost" className={itemClass(false)}>
           <Gauge size={17} /> Tổng quan
         </Button>
-        <Button asChild variant="ghost" className={itemClass(activePage === "formulas" || activePage === "formulas2")}>
+        <Button asChild variant="ghost" className={itemClass(activePage === "formulas")}>
           <NavLink to={routePath("formulas")}>
             <BookOpen size={17} /> Quy tắc & Công thức
           </NavLink>
@@ -84,11 +84,11 @@ export function Sidebar() {
           <CollapsibleTrigger asChild>
             <Button
               variant="ghost"
-              aria-label={parametersOpen ? "Thu gọn Tham số" : "Mở rộng Tham số"}
+              aria-label={parametersOpen ? "Thu gọn Quản trị" : "Mở rộng Quản trị"}
               className={parentClass(parametersActive)}
             >
               <span className="flex items-center gap-3">
-                <SlidersHorizontal size={17} /> Tham số
+                <SlidersHorizontal size={17} /> Quản trị
               </span>
               <ChevronDown
                 size={16}
@@ -105,22 +105,22 @@ export function Sidebar() {
             <div className="mt-1 space-y-1 pl-5">
             <Button asChild variant="ghost" className={itemClass(activePage === "parameters")}>
               <NavLink to={routePath("parameters")}>
-                <ListTree size={16} /> Quản trị tham số
+                <ListTree size={16} /> Tham số
               </NavLink>
             </Button>
             <Button asChild variant="ghost" className={itemClass(activePage === "formulas")}>
               <NavLink to={routePath("formulas")}>
-                <Layers3 size={16} /> Quản trị công thức
+                <Layers3 size={16} /> Công thức
               </NavLink>
             </Button>
             <Button asChild variant="ghost" className={itemClass(activePage === "formulas2")}>
               <NavLink to={routePath("formulas2")}>
-                <Layers3 size={16} /> Quản trị công thức 2
+                <Layers3 size={16} /> Công thức 2
               </NavLink>
             </Button>
             <Button asChild variant="ghost" className={itemClass(activePage === "formulaSimulation")}>
               <NavLink to={routePath("formulaSimulation")}>
-                <FlaskConical size={16} /> Quản trị công thức giả lập
+                <FlaskConical size={16} /> Công thức giả lập
               </NavLink>
             </Button>
             <Button variant="ghost" className={itemClass(false)}>

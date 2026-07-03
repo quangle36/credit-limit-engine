@@ -1,14 +1,26 @@
-import { Database, Hourglass, ListChecks, Plus } from "lucide-react";
+import { Database, Hourglass, Plus } from "lucide-react";
 import { useMemo, useState } from "react";
 import { ConfirmDialog } from "../../components/ConfirmDialog";
 import { DataTable, type Column } from "../../components/DataTable";
 import { ParameterForm } from "./ParameterForm";
 import { StatCard } from "../../components/StatCard";
-import { StatusBadge } from "../../components/StatusBadge";
 import { Toolbar } from "../../components/Toolbar";
+import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { useCleData } from "../../state/CleDataContext";
-import type { Parameter } from "../../types";
+import type { Parameter, ParameterMode, ParameterValue } from "../../types";
+import { getExpressionIdentifiers } from "@/lib/expression-language";
+
+const parameterModeLabels: Record<ParameterMode, string> = {
+  FIXED: "Giá trị cố định",
+  EXPRESSION: "Biến biểu thức"
+};
+
+function formatParameterValue(value: ParameterValue) {
+  if (value === null) return "-";
+  if (Array.isArray(value)) return JSON.stringify(value);
+  return String(value);
+}
 
 function formatToday() {
   return new Intl.DateTimeFormat("vi-VN", {
@@ -18,22 +30,43 @@ function formatToday() {
   }).format(new Date());
 }
 
+function getActiveFormulaParameterCodes(expression: string, parameters: Parameter[]) {
+  const parameterByCode = new Map(parameters.map((parameter) => [parameter.code.toLowerCase(), parameter]));
+  const activeCodes = new Set<string>();
+
+  const includeParameter = (code: string) => {
+    const parameter = parameterByCode.get(code.toLowerCase());
+    if (!parameter || activeCodes.has(parameter.code.toLowerCase())) return;
+
+    activeCodes.add(parameter.code.toLowerCase());
+    if (parameter.mode === "EXPRESSION") {
+      getExpressionIdentifiers(parameter.ruleMapping).forEach(includeParameter);
+    }
+  };
+
+  getExpressionIdentifiers(expression).forEach(includeParameter);
+  return activeCodes;
+}
+
 export function ParameterManagementPage() {
-  const { parameters, setParameters } = useCleData();
+  const { formulas, parameters, setParameters } = useCleData();
   const [formOpen, setFormOpen] = useState(false);
   const [editing, setEditing] = useState<Parameter | null>(null);
   const [deleting, setDeleting] = useState<Parameter | null>(null);
 
-  const activeCount = parameters.filter((parameter) => parameter.status === "ACTIVE").length;
   const pendingCount = parameters.filter((parameter) => parameter.status === "PENDING").length;
+  const activeFormulaParameterCodes = useMemo(() => {
+    const activeFormula = formulas.find((formula) => formula.isActive);
+    return activeFormula ? getActiveFormulaParameterCodes(activeFormula.expression, parameters) : new Set<string>();
+  }, [formulas, parameters]);
 
   const handleSave = (parameter: Parameter) => {
     const savedParameter = {
       ...parameter,
       code: parameter.code.trim(),
       name: parameter.name.trim(),
-      createdBy: editing?.createdBy ?? parameter.createdBy ?? "admin.cle",
-      updatedBy: "admin.cle",
+      createdBy: "Maker",
+      updatedBy: "Checker",
       updatedAt: formatToday()
     };
 
@@ -68,6 +101,24 @@ export function ParameterManagementPage() {
       },
       { key: "name", header: "Tên tham số", getSortValue: (row) => row.name, render: (row) => row.name },
       {
+        key: "kind",
+        header: "Loại",
+        getFilterValue: (row) => parameterModeLabels[row.mode],
+        getSortValue: (row) => parameterModeLabels[row.mode],
+        render: (row) => {
+          return (
+            <Badge
+              variant="outline"
+              className={row.mode === "FIXED"
+                ? "rounded bg-slate-50 text-slate-700 ring-slate-200"
+                : "rounded bg-blue-50 text-cle-blue ring-blue-200"}
+            >
+              {parameterModeLabels[row.mode]}
+            </Badge>
+          );
+        }
+      },
+      {
         key: "group",
         header: "Nhóm",
         getFilterValue: (row) => row.group,
@@ -80,16 +131,24 @@ export function ParameterManagementPage() {
         render: (row) => (
           <span
             className="block max-w-72 truncate font-mono text-xs text-slate-600"
-            title={row.ruleMapping || undefined}
+            title={row.mode === "EXPRESSION" ? row.ruleMapping || undefined : undefined}
           >
-            {row.ruleMapping || "-"}
+            {row.mode === "EXPRESSION" ? row.ruleMapping || "-" : "-"}
           </span>
         )
       },
       { key: "dataType", header: "Kiểu dữ liệu", getSortValue: (row) => row.dataType, render: (row) => row.dataType },
-      { key: "status", header: "Trạng thái", getSortValue: (row) => row.status, render: (row) => <StatusBadge status={row.status} /> },
+      {
+        key: "value",
+        header: "Giá trị",
+        getSortValue: (row) => formatParameterValue(row.value),
+        render: (row) => {
+          const value = formatParameterValue(row.value);
+          return <span className="block max-w-56 truncate font-mono text-xs" title={value}>{value}</span>;
+        }
+      },
       { key: "createdBy", header: "Người tạo", getSortValue: (row) => row.createdBy, render: (row) => row.createdBy ?? "-" },
-      { key: "updatedBy", header: "Người cập nhật", getSortValue: (row) => row.updatedBy, render: (row) => row.updatedBy ?? "-" },
+      { key: "updatedBy", header: "Người phê duyệt", getSortValue: (row) => row.updatedBy, render: (row) => row.updatedBy ?? "-" },
       { key: "updatedAt", header: "Cập nhật gần nhất", getSortValue: (row) => row.updatedAt, render: (row) => row.updatedAt },
       {
         key: "actions",
@@ -123,28 +182,25 @@ export function ParameterManagementPage() {
   return (
     <div className="space-y-5">
       <div>
-        <div className="text-sm text-slate-500">Tham số / Quản trị tham số</div>
         <h1 className="mt-1 text-2xl font-bold text-cle-ink">Quản trị tham số</h1>
         <p className="mt-1 text-sm text-slate-600">
           Quản lý danh mục tham số sử dụng trong tính toán hạn mức tín dụng.
         </p>
       </div>
 
-      <div className="grid grid-cols-3 gap-4">
+      <div className="grid grid-cols-2 gap-4">
         <StatCard label="Tổng tham số" value={String(parameters.length)} icon={Database} tone="blue" />
-        <StatCard label="Activating" value={String(activeCount)} icon={ListChecks} tone="green" />
         <StatCard label="Chờ duyệt" value={String(pendingCount)} icon={Hourglass} tone="orange" />
       </div>
 
       <Toolbar
         searchPlaceholder="Tìm kiếm mã hoặc tên tham số..."
         selects={[
-          { label: "Trạng thái", options: ["ACTIVE", "PENDING", "INACTIVE"] },
-          { label: "Kiểu dữ liệu", options: ["Number", "String", "Boolean", "String Array", "Number Array"] }
+          { label: "Kiểu dữ liệu", options: ["Number", "String", "Boolean", "String Array", "Number Array", "Date"] }
         ]}
       />
 
-      <div className="flex justify-end">
+      <div className="flex justify-start">
         <Button
           onClick={() => {
             setEditing(null);
@@ -167,6 +223,7 @@ export function ParameterManagementPage() {
         open={formOpen}
         parameter={editing}
         availableParameters={parameters}
+        lockProtectedFields={Boolean(editing && activeFormulaParameterCodes.has(editing.code.toLowerCase()))}
         onOpenChange={(nextOpen) => {
           setFormOpen(nextOpen);
 

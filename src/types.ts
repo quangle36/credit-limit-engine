@@ -4,11 +4,25 @@ export type Status =
   | "PENDING"
   | "SIMULATING";
 
+export type ParameterDataType =
+  | "Number"
+  | "String"
+  | "Boolean"
+  | "String Array"
+  | "Number Array"
+  | "Date";
+
+export type ParameterScalarValue = string | number | boolean | null;
+export type ParameterValue = ParameterScalarValue | ParameterScalarValue[];
+export type ParameterMode = "FIXED" | "EXPRESSION";
+
 export type Parameter = {
   code: string;
   name: string;
   group: string;
-  dataType: string;
+  dataType: ParameterDataType;
+  mode: ParameterMode;
+  value: ParameterValue;
   status: Status;
   updatedAt: string;
   description: string;

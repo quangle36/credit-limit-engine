@@ -20,24 +20,45 @@ const KEYWORDS = new Set(["if", "then", "else", "and", "or", "not", "in", "is", 
 const CONSTANTS = new Set(["BLOCK"]);
 
 export const EXPRESSION_FUNCTIONS = [
-  { name: "abs", signature: "abs(number)", description: "Giá trị tuyệt đối" },
-  { name: "ceil", signature: "ceil(number)", description: "Làm tròn lên" },
-  { name: "floor", signature: "floor(number)", description: "Làm tròn xuống" },
-  { name: "round", signature: "round(number)", description: "Làm tròn số" },
-  { name: "min", signature: "min(number, ...numbers)", description: "Giá trị nhỏ nhất" },
-  { name: "max", signature: "max(number, ...numbers)", description: "Giá trị lớn nhất" },
-  { name: "coalesce", signature: "coalesce(value, fallback)", description: "Giá trị đầu tiên khác null" },
-  { name: "clamp", signature: "clamp(number, min, max)", description: "Giới hạn giá trị trong một khoảng" },
-  { name: "map", signature: "map(value, mappingTable)", description: "Ánh xạ giá trị theo bảng" }
+  { name: "if", label: "IF", signature: "IF(condition, valueIfTrue, valueIfFalse)", snippet: "IF(${1:condition}, ${2:valueIfTrue}, ${3:valueIfFalse})", description: "Trả về giá trị theo điều kiện", minArgs: 3, maxArgs: 3 },
+  { name: "round", label: "ROUND", signature: "ROUND(value, decimals)", snippet: "ROUND(${1:value}, ${2:decimals})", description: "Làm tròn theo số chữ số thập phân", minArgs: 1, maxArgs: 2 },
+  { name: "ceiling", label: "CEILING", signature: "CEILING(value, multiple)", snippet: "CEILING(${1:value}, ${2:multiple})", description: "Làm tròn lên đến bội số gần nhất", minArgs: 1, maxArgs: 2 },
+  { name: "floor", label: "FLOOR", signature: "FLOOR(value, multiple)", snippet: "FLOOR(${1:value}, ${2:multiple})", description: "Làm tròn xuống đến bội số gần nhất", minArgs: 1, maxArgs: 2 },
+  { name: "min", label: "MIN", signature: "MIN(value, ...values)", snippet: "MIN(${1:value1}, ${2:value2})", description: "Giá trị nhỏ nhất", minArgs: 1, maxArgs: null },
+  { name: "max", label: "MAX", signature: "MAX(value, ...values)", snippet: "MAX(${1:value1}, ${2:value2})", description: "Giá trị lớn nhất", minArgs: 1, maxArgs: null },
+  { name: "today", label: "TODAY", signature: "TODAY()", snippet: "TODAY()", description: "Ngày hiện tại theo định dạng YYYY-MM-DD", minArgs: 0, maxArgs: 0 },
+  { name: "datediff", label: "DATEDIFF", signature: "DATEDIFF(startDate, endDate)", snippet: "DATEDIFF(${1:startDate}, ${2:endDate})", description: "Số ngày từ startDate đến endDate", minArgs: 2, maxArgs: 2 },
+  { name: "isnull", label: "ISNULL", signature: "ISNULL(value)", snippet: "ISNULL(${1:value})", description: "Kiểm tra giá trị null", minArgs: 1, maxArgs: 1 },
+  { name: "abs", label: "ABS", signature: "ABS(number)", snippet: "ABS(${1:number})", description: "Giá trị tuyệt đối", minArgs: 1, maxArgs: 1 },
+  { name: "ceil", label: "CEIL", signature: "CEIL(number)", snippet: "CEIL(${1:number})", description: "Alias làm tròn lên tương thích công thức cũ", minArgs: 1, maxArgs: 1 },
+  { name: "coalesce", label: "COALESCE", signature: "COALESCE(value, fallback)", snippet: "COALESCE(${1:value}, ${2:fallback})", description: "Giá trị đầu tiên khác null", minArgs: 1, maxArgs: null },
+  { name: "clamp", label: "CLAMP", signature: "CLAMP(number, min, max)", snippet: "CLAMP(${1:number}, ${2:min}, ${3:max})", description: "Giới hạn giá trị trong một khoảng", minArgs: 3, maxArgs: 3 },
+  { name: "map", label: "MAP", signature: "MAP(value, mappingTable)", snippet: "MAP(${1:value}, ${2:mappingTable})", description: "Ánh xạ giá trị theo bảng", minArgs: 2, maxArgs: 2 }
 ] as const;
 
 export const OPERATOR_GROUPS = [
   { label: "Nhóm", tokens: ["(", ")", ","] },
-  { label: "Số học", tokens: ["+", "-", "*", "/", "%", "^"] },
-  { label: "So sánh", tokens: ["=", "==", "!=", "<>", ">", ">=", "<", "<="] },
-  { label: "Logic", tokens: ["and", "or", "not", "&&", "||", "!"] },
-  { label: "Điều kiện", tokens: ["if … then … else …", "in (…)" , "not in (…)" , "is null", "is not null"] }
+  { label: "Số học", tokens: ["+", "-", "*", "/"] },
+  { label: "So sánh", tokens: ["=", "!=", "<>", ">", ">=", "<", "<="] },
+  { label: "Logic", tokens: ["IN (…)" , "NOT IN (…)" , "AND", "OR"] },
+  { label: "Điều kiện", tokens: ["IF(condition, valueIfTrue, valueIfFalse)"] }
 ] as const;
+
+function getFunctionDefinition(name: string) {
+  return EXPRESSION_FUNCTIONS.find((item) => item.name === name.toLowerCase());
+}
+
+function getFunctionArityMessage(name: string, argumentCount: number) {
+  const definition = getFunctionDefinition(name);
+  if (!definition) return null;
+  if (argumentCount < definition.minArgs) {
+    return `Hàm ${definition.label}() cần ít nhất ${definition.minArgs} tham số.`;
+  }
+  if (definition.maxArgs !== null && argumentCount > definition.maxArgs) {
+    return `Hàm ${definition.label}() chỉ nhận tối đa ${definition.maxArgs} tham số.`;
+  }
+  return null;
+}
 
 function tokenize(source: string): { tokens: Token[]; issues: ExpressionIssue[] } {
   const tokens: Token[] = [];
@@ -101,7 +122,10 @@ function tokenize(source: string): { tokens: Token[]; issues: ExpressionIssue[] 
       while (index < source.length && /[A-Za-z0-9_.]/.test(source[index])) index += 1;
       const value = source.slice(start, index);
       const normalized = value.replace(/^@/, "").toLowerCase();
-      tokens.push({ kind: KEYWORDS.has(normalized) && !value.startsWith("@") ? "keyword" : "identifier", value, start, end: index });
+      const kind = KEYWORDS.has(normalized) && !value.startsWith("@")
+        ? "keyword"
+        : "identifier";
+      tokens.push({ kind, value, start, end: index });
       continue;
     }
 
@@ -130,6 +154,23 @@ function tokenize(source: string): { tokens: Token[]; issues: ExpressionIssue[] 
 
   tokens.push({ kind: "eof", value: "", start: source.length, end: source.length });
   return { tokens, issues };
+}
+
+function isLegacyConditionalStart(tokens: Token[], index: number) {
+  if (tokens[index]?.value.toLowerCase() !== "if") return false;
+  if (tokens[index + 1]?.value !== "(") return true;
+
+  let depth = 0;
+  for (let tokenIndex = index + 1; tokenIndex < tokens.length; tokenIndex += 1) {
+    if (tokens[tokenIndex].value === "(") depth += 1;
+    if (tokens[tokenIndex].value === ")") {
+      depth -= 1;
+      if (depth === 0) {
+        return tokens[tokenIndex + 1]?.value.toLowerCase() === "then";
+      }
+    }
+  }
+  return false;
 }
 
 class Parser {
@@ -178,7 +219,7 @@ class Parser {
   }
 
   private parseConditional() {
-    if (this.matches("if")) {
+    if (isLegacyConditionalStart(this.tokens, this.index) && this.matches("if")) {
       this.parseOr();
       this.expect("then", "Thiếu từ khóa then sau điều kiện if.");
       this.parseConditional();
@@ -268,18 +309,27 @@ class Parser {
       this.advance();
       return;
     }
-    if (token.kind === "identifier") {
+    if (token.kind === "identifier" || (token.kind === "keyword" && token.value.toLowerCase() === "if")) {
       this.advance();
       const code = token.value.replace(/^@/, "");
       if (this.matches("(")) {
-        const isKnownFunction = EXPRESSION_FUNCTIONS.some((item) => item.name === code.toLowerCase());
-        if (!isKnownFunction) {
+        const functionDefinition = getFunctionDefinition(code);
+        if (!functionDefinition) {
           this.issues.push({ message: `Hàm ${code}() chưa được hỗ trợ.`, severity: "warning", start: token.start, end: token.end });
         }
+        let argumentCount = 0;
         if (!this.matches(")")) {
           this.parseConditional();
-          while (this.matches(",")) this.parseConditional();
+          argumentCount += 1;
+          while (this.matches(",")) {
+            this.parseConditional();
+            argumentCount += 1;
+          }
           this.expect(")", `Thiếu dấu ) đóng hàm ${code}().`);
+        }
+        const arityMessage = getFunctionArityMessage(code, argumentCount);
+        if (arityMessage) {
+          this.issues.push({ message: arityMessage, severity: "error", start: token.start, end: token.end });
         }
       } else if (!this.knownParameters.has(code.toLowerCase()) && !CONSTANTS.has(code)) {
         this.issues.push({ message: `Không tìm thấy parameter “${code}” trong danh mục hiện tại.`, severity: "warning", start: token.start, end: token.end });
@@ -356,6 +406,31 @@ function parseStringLiteral(value: string) {
     });
 }
 
+function asDate(value: ExpressionValue, context: string) {
+  if (typeof value !== "string" || !/^\d{4}-\d{2}-\d{2}$/.test(value)) {
+    throw new Error(`${context} cần ngày theo định dạng YYYY-MM-DD.`);
+  }
+  const [year, month, day] = value.split("-").map(Number);
+  const date = Date.UTC(year, month - 1, day);
+  const parsedDate = new Date(date);
+  if (
+    parsedDate.getUTCFullYear() !== year
+    || parsedDate.getUTCMonth() !== month - 1
+    || parsedDate.getUTCDate() !== day
+  ) {
+    throw new Error(`${context} nhận ngày không hợp lệ: ${value}.`);
+  }
+  return date;
+}
+
+function getTodayIsoDate() {
+  const now = new Date();
+  const year = now.getFullYear();
+  const month = String(now.getMonth() + 1).padStart(2, "0");
+  const day = String(now.getDate()).padStart(2, "0");
+  return `${year}-${month}-${day}`;
+}
+
 class EvaluationParser {
   private index = 0;
 
@@ -391,7 +466,9 @@ class EvaluationParser {
   }
 
   private parseConditional(evaluateBranch: boolean): ExpressionValue {
-    if (!this.matches("if")) return this.parseOr(evaluateBranch);
+    if (!isLegacyConditionalStart(this.tokens, this.index) || !this.matches("if")) {
+      return this.parseOr(evaluateBranch);
+    }
 
     const condition = this.parseOr(evaluateBranch);
     this.expect("then", "Thiếu từ khóa then sau điều kiện if.");
@@ -559,9 +636,12 @@ class EvaluationParser {
       if (token.value.toLowerCase() === "false") return evaluateBranch ? false : null;
       if (token.value.toLowerCase() === "null") return null;
     }
-    if (token.kind === "identifier") {
+    if (token.kind === "identifier" || (token.kind === "keyword" && token.value.toLowerCase() === "if")) {
       const code = token.value.replace(/^@/, "");
       if (this.matches("(")) {
+        if (code.toLowerCase() === "if") {
+          return this.evaluateIfFunction(evaluateBranch);
+        }
         const args: ExpressionValue[] = [];
         if (!this.matches(")")) {
           args.push(this.parseConditional(evaluateBranch));
@@ -583,8 +663,51 @@ class EvaluationParser {
     throw new Error(token.kind === "eof" ? "Công thức chưa hoàn chỉnh." : `Công thức không hợp lệ tại “${token.value}”.`);
   }
 
+  private evaluateIfFunction(evaluateBranch: boolean): ExpressionValue {
+    if (this.matches(")")) {
+      throw new Error("Hàm IF() cần đúng 3 tham số.");
+    }
+    const condition = this.parseConditional(evaluateBranch);
+    this.expect(",", "Hàm IF() thiếu giá trị khi điều kiện đúng.");
+    const conditionMatches = evaluateBranch && asBoolean(condition);
+    const valueIfTrue = this.parseConditional(conditionMatches);
+    this.expect(",", "Hàm IF() thiếu giá trị khi điều kiện sai.");
+    const valueIfFalse = this.parseConditional(evaluateBranch && !conditionMatches);
+    this.expect(")", "Thiếu dấu ) đóng hàm IF().");
+    if (!evaluateBranch) return null;
+    return conditionMatches ? valueIfTrue : valueIfFalse;
+  }
+
   private evaluateFunction(name: string, args: ExpressionValue[]): ExpressionValue {
     const normalizedName = name.toLowerCase();
+    const arityMessage = getFunctionArityMessage(name, args.length);
+    if (arityMessage) throw new Error(arityMessage);
+
+    if (normalizedName === "today") return getTodayIsoDate();
+    if (normalizedName === "isnull") return args[0] === null;
+    if (normalizedName === "datediff") {
+      const startDate = asDate(args[0], "Hàm DATEDIFF");
+      const endDate = asDate(args[1], "Hàm DATEDIFF");
+      return Math.trunc((endDate - startDate) / 86_400_000);
+    }
+    if (normalizedName === "round") {
+      const value = asNumber(args[0], "Hàm ROUND");
+      const decimals = args.length === 2 ? asNumber(args[1], "Hàm ROUND") : 0;
+      if (!Number.isInteger(decimals) || Math.abs(decimals) > 15) {
+        throw new Error("Tham số decimals của ROUND() phải là số nguyên từ -15 đến 15.");
+      }
+      const factor = 10 ** decimals;
+      return Math.round((value + Number.EPSILON) * factor) / factor;
+    }
+    if (normalizedName === "ceiling" || normalizedName === "floor") {
+      const value = asNumber(args[0], `Hàm ${name}`);
+      const multiple = args.length === 2 ? Math.abs(asNumber(args[1], `Hàm ${name}`)) : 1;
+      if (multiple === 0) throw new Error(`Tham số multiple của ${name.toUpperCase()}() phải khác 0.`);
+      const rounded = normalizedName === "ceiling"
+        ? Math.ceil(value / multiple)
+        : Math.floor(value / multiple);
+      return rounded * multiple;
+    }
     if (normalizedName === "coalesce") return args.find((value) => value !== null) ?? null;
     if (normalizedName === "clamp") {
       if (args.length !== 3) throw new Error("Hàm clamp() cần đúng 3 tham số.");
@@ -597,10 +720,8 @@ class EvaluationParser {
     const numericFunctions: Record<string, (...values: number[]) => number> = {
       abs: Math.abs,
       ceil: Math.ceil,
-      floor: Math.floor,
       max: Math.max,
-      min: Math.min,
-      round: Math.round
+      min: Math.min
     };
     const fn = numericFunctions[normalizedName];
     if (!fn) throw new Error(`Simulator chưa hỗ trợ hàm ${name}().`);

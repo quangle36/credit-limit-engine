@@ -1,5 +1,5 @@
 import Editor, { type Monaco, type OnMount } from "@monaco-editor/react";
-import { AlertCircle, CheckCircle2, Info, Plus, ShieldCheck, Variable, WandSparkles } from "lucide-react";
+import { AlertCircle, CheckCircle2, Info, Plus, ShieldCheck, Variable } from "lucide-react";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { editor } from "monaco-editor";
 import { Badge } from "@/components/ui/badge";
@@ -112,7 +112,7 @@ export function ReadOnlyExpressionEditor({
 }) {
   const readOnlyEditorRef = useRef<editor.IStandaloneCodeEditor | null>(null);
   const decorationsRef = useRef<editor.IEditorDecorationsCollection | null>(null);
-  const contentHeight = Math.max(96, value.split("\n").length * 21 + 24);
+  const [editorHeight, setEditorHeight] = useState(96);
 
   useEffect(() => {
     const frame = window.requestAnimationFrame(() => {
@@ -128,7 +128,7 @@ export function ReadOnlyExpressionEditor({
   return (
     <div
       className="overflow-hidden rounded-md border border-emerald-200 bg-white"
-      style={{ height: `min(66.666vh, ${contentHeight}px)` }}
+      style={{ height: editorHeight }}
     >
       <Editor
         height="100%"
@@ -140,6 +140,19 @@ export function ReadOnlyExpressionEditor({
           decorationsRef.current = editorInstance.createDecorationsCollection();
           const model = editorInstance.getModel();
           if (model) decorationsRef.current.set(createHighlightDecorations(model, highlights));
+
+          const syncEditorHeight = (contentHeight = editorInstance.getContentHeight()) => {
+            setEditorHeight(Math.min(300, Math.max(96, Math.ceil(contentHeight))));
+          };
+          const contentSizeListener = editorInstance.onDidContentSizeChange((event) => {
+            if (event.contentHeightChanged) syncEditorHeight(event.contentHeight);
+          });
+          const frame = window.requestAnimationFrame(() => syncEditorHeight());
+
+          editorInstance.onDidDispose(() => {
+            window.cancelAnimationFrame(frame);
+            contentSizeListener.dispose();
+          });
         }}
         theme="vs"
         options={{
@@ -290,16 +303,16 @@ export function ExpressionEditor({
             sortText: `0-${parameter.code}`
           }));
         const functionSuggestions = EXPRESSION_FUNCTIONS.map((item) => ({
-          label: item.name,
+          label: item.label,
           kind: monaco.languages.CompletionItemKind.Function,
           detail: item.signature,
           documentation: item.description,
-          insertText: `${item.name}(\${1:value})`,
+          insertText: item.snippet,
           insertTextRules: monaco.languages.CompletionItemInsertTextRule.InsertAsSnippet,
           range,
           sortText: `1-${item.name}`
         }));
-        const keywordSuggestions = ["if", "then", "else", "and", "or", "not", "in", "is null", "is not null", "true", "false"]
+        const keywordSuggestions = ["AND", "OR", "IN", "NOT IN", "true", "false", "null", "if", "then", "else", "is null", "is not null"]
           .map((keyword) => ({
             label: keyword,
             kind: monaco.languages.CompletionItemKind.Keyword,
@@ -323,11 +336,7 @@ export function ExpressionEditor({
 
   return (
     <div className="overflow-hidden rounded-lg border border-cle-border bg-slate-50">
-      <div className="flex items-center justify-between gap-3 border-b border-cle-border bg-white px-3 py-2">
-        <div className="flex items-center gap-2 text-xs font-semibold text-slate-600">
-          <WandSparkles size={14} className="text-cle-blue" />
-          CLE Expression Language
-        </div>
+      <div className="flex items-center justify-start gap-3 border-b border-cle-border bg-white px-3 py-2">
         <div className={cn("flex items-center gap-1.5 text-xs font-semibold", hasValidated ? errors.length ? "text-red-600" : "text-emerald-700" : "text-slate-500")}>
           {hasValidated ? errors.length ? <AlertCircle size={14} /> : <CheckCircle2 size={14} /> : <ShieldCheck size={14} />}
           {hasValidated ? errors.length ? `${errors.length} lỗi cú pháp` : "Biểu thức hợp lệ" : value.trim() ? "Chưa kiểm tra" : required ? "Chưa nhập biểu thức" : "Sẵn sàng"}
@@ -428,7 +437,7 @@ export function ExpressionEditor({
           <div className="min-w-0 space-y-1.5">
             <div className="flex items-start gap-1.5 text-[11px] leading-4 text-slate-500">
               <Info size={13} className="mt-0.5 shrink-0" />
-              Chọn biến từ danh sách hoặc gõ <span className="font-mono font-semibold text-cle-blue">@</span> để autocomplete.
+              Chọn biến từ danh sách hoặc gõ <span className="font-mono font-semibold text-cle-blue">@</span> để gợi ý.
             </div>
             <div className="w-full min-w-0 whitespace-normal text-[11px] leading-4 text-slate-500">
               Các biến đang sử dụng:{" "}

@@ -19,14 +19,13 @@ import {
   SelectTrigger,
   SelectValue,
 } from "@/components/ui/select";
-import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { Textarea } from "@/components/ui/textarea";
-import { Switch } from "@/components/ui/switch";
 
 type FormulaFormProps = {
   open: boolean;
   formula?: Formula | null;
   availableParameters: Parameter[];
+  showConditionField?: boolean;
   onOpenChange: (open: boolean) => void;
   onCancel: () => void;
   onSave: (formula: Formula) => void;
@@ -48,11 +47,11 @@ export function FormulaForm({
   open,
   formula,
   availableParameters,
+  showConditionField = false,
   onOpenChange,
   onCancel,
   onSave,
 }: FormulaFormProps) {
-  const [tab, setTab] = useState("Công thức");
   const [form, setForm] = useState<Formula>(
     formula ?? {
       code: "",
@@ -65,7 +64,7 @@ export function FormulaForm({
       updatedAt: "",
       effectiveFrom: "",
       businessDescription: "",
-      condition: "product_type in ('PL', 'CL') and customer_type = 'IND'",
+      condition: "",
     },
   );
   const [expressionValid, setExpressionValid] = useState<boolean | null>(null);
@@ -74,7 +73,8 @@ export function FormulaForm({
   const updateField = <K extends keyof Formula>(key: K, value: Formula[K]) => {
     setForm((current) => ({ ...current, [key]: value }));
   };
-  const hasExpressionErrors = expressionValid === false || conditionValid === false;
+  const hasExpressionErrors = expressionValid === false
+    || (showConditionField && conditionValid === false);
 
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
@@ -161,29 +161,6 @@ export function FormulaForm({
                 </Field>
               </div>
 
-              {formula ? (
-                <div className="flex items-center justify-between gap-4 rounded border border-cle-border bg-slate-50 px-4 py-3">
-                  <div>
-                    <Label htmlFor="formula-active" className="text-sm font-semibold text-slate-700">
-                      Công thức active
-                    </Label>
-                    <p className="mt-0.5 text-xs text-slate-500">
-                      {form.isActive
-                        ? "Công thức này đang được sử dụng làm công thức active."
-                        : "Bật để đặt công thức này làm công thức active duy nhất."}
-                    </p>
-                  </div>
-                  <div className="flex shrink-0 items-center gap-2">
-                    <Switch
-                      id="formula-active"
-                      checked={form.isActive}
-                      onCheckedChange={(checked) => updateField("isActive", checked)}
-                      className="!h-8 !w-[51px] border-0 p-0.5 shadow-inner transition-colors duration-200 data-[state=checked]:bg-[#34c759] data-[state=unchecked]:bg-slate-300 data-[state=checked]:[&_[data-slot=switch-thumb]]:translate-x-[19px] data-[state=unchecked]:[&_[data-slot=switch-thumb]]:translate-x-0 [&_[data-slot=switch-thumb]]:!size-7 [&_[data-slot=switch-thumb]]:bg-white [&_[data-slot=switch-thumb]]:shadow-md [&_[data-slot=switch-thumb]]:transition-transform [&_[data-slot=switch-thumb]]:duration-200"
-                    />
-                  </div>
-                </div>
-              ) : null}
-
               <Field label="Mô tả nghiệp vụ">
                 <Textarea
                   className="min-h-20 w-full rounded border border-cle-border bg-white px-3 py-2 text-sm text-cle-ink outline-none focus:border-cle-blue focus:ring-2 focus:ring-blue-100"
@@ -204,17 +181,19 @@ export function FormulaForm({
                   required
                 />
               </Field>
-              <Field label="Điều kiện áp dụng">
-                <ExpressionEditor
-                  ariaLabel="Điều kiện áp dụng formula"
-                  parameters={availableParameters}
-                  value={form.condition}
-                  onChange={(value) => updateField("condition", value)}
-                  onValidationChange={setConditionValid}
-                  height={125}
-                  placeholder="@product_type in ('PL', 'CL') and @customer_type = 'IND'"
-                />
-              </Field>
+              {showConditionField ? (
+                <Field label="Điều kiện áp dụng">
+                  <ExpressionEditor
+                    ariaLabel="Điều kiện áp dụng formula"
+                    parameters={availableParameters}
+                    value={form.condition}
+                    onChange={(value) => updateField("condition", value)}
+                    onValidationChange={setConditionValid}
+                    height={125}
+                    placeholder="@AGE >= 18 AND @INCOME > 0"
+                  />
+                </Field>
+              ) : null}
             </div>
           </div>
           <DialogFooter className="mx-0 mb-0 flex-row justify-end gap-3 rounded-none border-t border-cle-border bg-white px-6 py-4">

@@ -1,8 +1,5 @@
 import type { ComponentType } from "react";
-import {
-  FormulaManagementPage,
-  FormulaManagementPage2
-} from "./pages/formula-management/FormulaManagementPage";
+import { FormulaManagementPage, FormulaManagementPage2 } from "./pages/formula-management/FormulaManagementPage";
 import { FormulaSimulationPage } from "./pages/formula-simulation/FormulaSimulationPage";
 import { ParameterManagementPage } from "./pages/parameter-management/ParameterManagementPage";
 
