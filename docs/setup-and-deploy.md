@@ -40,7 +40,8 @@ npm run build
 npm run preview
 ```
 
-- `npm run build` chạy `tsc -b && vite build`.
+- `npm run build` typecheck source và Vite config với `--noEmit`, sau đó chạy `vite build --config vite.config.ts`.
+- Các script Vite chỉ định rõ `vite.config.ts`; build không sinh thêm `vite.config.js`/`.d.ts`.
 - Build output mặc định: `dist/`.
 - `npm run preview` phục vụ bản build với `--host 0.0.0.0`; đây không phải production server.
 
@@ -61,7 +62,9 @@ Hiện không có file `.env` và không tìm thấy biến môi trường đư�
 
 ## Deploy
 
-Deploy target chưa xác định được từ codebase hiện tại. Đây là Vite SPA nên có thể deploy `dist/` lên static hosting, nhưng host phải rewrite route không khớp về `/index.html` vì app dùng `BrowserRouter`.
+Ứng dụng được build để chạy dưới base path `/cle/`. `vite.config.ts` đặt `base: "/cle/"` để asset được sinh với URL `/cle/assets/...`; `BrowserRouter` lấy cùng base từ `import.meta.env.BASE_URL`.
+
+Deploy nội dung trong `dist/` tại `http://<host>/cle/`. Static host phải rewrite các route SPA như `/cle/parameters` về `/cle/index.html`, đồng thời không rewrite request `/cle/assets/*`.
 
 Không tìm thấy Dockerfile, Vercel/Netlify config, GitHub Actions hoặc pipeline deploy trong codebase hiện tại.
 
@@ -70,5 +73,6 @@ Không tìm thấy Dockerfile, Vercel/Netlify config, GitHub Actions hoặc pipe
 - **Node quá cũ:** Vite 7 không chạy trên Node thấp hơn range nêu trên.
 - **Import `@/` không resolve:** giữ alias đồng bộ giữa `vite.config.ts` và `tsconfig.json`.
 - **Refresh route trả 404:** cấu hình SPA fallback/rewrite trên static host.
+- **Trang trắng, JS/CSS trả 404 dưới `/cle/`:** kiểm tra bản deploy dùng output mới từ `npm run build` và giữ nguyên cấu trúc `dist/assets`; URL asset trong `dist/index.html` phải bắt đầu bằng `/cle/assets/`.
 - **Build typecheck fail nhưng dev vẫn chạy:** `vite dev` transpile nhanh; dùng `npm run build` để bắt lỗi TypeScript.
 - **Bundle tăng do ExcelJS/Monaco:** ExcelJS đã được dynamic import, còn Monaco là dependency nặng; kiểm tra bundle khi thay đổi editor/simulator.

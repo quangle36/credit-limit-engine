@@ -112,7 +112,7 @@ Route index và route không khớp đều redirect về `/parameters`. Sidebar 
 - Không tìm thấy API call, service layer hoặc API client trong `src`.
 - Không có auth/permission thực tế. `admin.cle` trong header và `Maker`/`Checker` trong audit fields chỉ là dữ liệu hiển thị/mock.
 - Không tìm thấy `import.meta.env`, `process.env` hoặc file `.env` trong codebase hiện tại.
-- Deploy target chưa xác định được từ codebase hiện tại.
+- Frontend được build với base path `/cle/`; Vite asset URL và `BrowserRouter` cùng dùng base này.
 
 ## Quy tắc cập nhật tài liệu
 

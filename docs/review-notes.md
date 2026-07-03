@@ -19,7 +19,6 @@ Review theo working tree ngày 2026-07-01, tập trung vào frontend và config 
 - `src/components/DataTable.tsx` chưa có empty state, pagination và reset filter khi dataset/schema đổi.
 - `src/components/Sidebar.tsx` chứa nhiều button không có route; người dùng có thể hiểu nhầm là chức năng khả dụng.
 - `body { min-width: 1024px; }` trong `src/styles.css` khiến app không responsive trên màn hình nhỏ.
-- Có cả `vite.config.ts` và generated `vite.config.js`/`.d.ts`; nguồn chuẩn cần được giữ là TypeScript config.
 
 ## Risk cần lưu ý
 
