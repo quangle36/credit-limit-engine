@@ -15,8 +15,7 @@ Review theo working tree ngày 2026-07-01, tập trung vào frontend và config 
 - Không có test suite, lint script hoặc CI config; parser/evaluator và Excel flow chưa có regression safety net.
 - CRUD/active formula được lưu trong localStorage theo từng browser/origin; xóa site data, đổi browser hoặc bump storage version sẽ đưa dữ liệu về seed.
 - Form hiện hữu dùng nhiều `useState`, chưa có schema validation Zod và chưa kiểm tra đầy đủ required/unique code.
-- `src/components/Toolbar.tsx` hiển thị search/filter/reset nhưng chưa nhận state/callback để lọc dữ liệu thực tế.
-- `src/components/DataTable.tsx` chưa có empty state, pagination và reset filter khi dataset/schema đổi.
+- `src/components/DataTable.tsx` chưa có pagination và reset filter khi dataset/schema đổi.
 - `src/components/Sidebar.tsx` chứa nhiều button không có route; người dùng có thể hiểu nhầm là chức năng khả dụng.
 - `body { min-width: 1024px; }` trong `src/styles.css` khiến app không responsive trên màn hình nhỏ.
 
@@ -26,7 +25,7 @@ Review theo working tree ngày 2026-07-01, tập trung vào frontend và config 
 - **Derived parameter:** expansion đệ quy có cycle guard nhưng logic nhận diện parameter dẫn xuất đang xuất hiện ở nhiều file, dễ drift.
 - **Active formula:** invariant “chỉ một active” được enforce ở một số handler và persisted vào localStorage, nhưng chưa phải domain-level invariant phía server.
 - **Excel:** workbook lớn được đọc và evaluate trên main thread, có thể gây đơ UI; chưa giới hạn size/số dòng.
-- **Routing/deploy:** dùng `BrowserRouter`; static host cần SPA rewrite về `index.html`.
+- **Routing/deploy:** dùng `BrowserRouter`; Tomcat fallback nằm ở `public/WEB-INF/web.xml`, còn static host/reverse proxy khác vẫn cần SPA rewrite tương đương về `index.html`.
 
 ## Quick wins theo ưu tiên
 
@@ -38,8 +37,7 @@ Review theo working tree ngày 2026-07-01, tập trung vào frontend và config 
 
 ### Medium
 
-- Nối search/filter/reset thật hoặc ẩn controls placeholder trong `Toolbar.tsx`.
-- Bổ sung empty state cho `DataTable.tsx` và guard khi xóa formula active/parameter đang được tham chiếu.
+- Bổ sung guard khi xóa formula active/parameter đang được tham chiếu.
 - Thay localStorage bằng API/database persistence cùng loading/error flow khi backend contract sẵn sàng.
 - Giới hạn/validate file Excel và cân nhắc Web Worker cho batch lớn.
 

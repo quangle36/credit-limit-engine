@@ -360,9 +360,9 @@ export function getExpressionIdentifiers(source: string) {
   return Array.from(
     new Set(
       tokens
-        .filter((token) => token.kind === "identifier")
-        .filter((token, index) => tokens[index + 1]?.value !== "(")
-        .map((token) => token.value.replace(/^@/, ""))
+        .map((token, index) => ({ token, nextToken: tokens[index + 1] }))
+        .filter(({ token, nextToken }) => token.kind === "identifier" && nextToken?.value !== "(")
+        .map(({ token }) => token.value.replace(/^@/, ""))
         .filter((value) => !CONSTANTS.has(value) && !functionNames.has(value.toLowerCase()))
     )
   );

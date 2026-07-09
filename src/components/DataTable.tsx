@@ -24,6 +24,8 @@ export type Column<T> = {
   header: string;
   render: (row: T) => ReactNode;
   getFilterValue?: (row: T) => DataValue;
+  getFilterValues?: (row: T) => DataValue[];
+  compareFilterOptions?: (left: string, right: string) => number;
   getSortValue?: (row: T) => DataValue;
   className?: string;
 };
@@ -32,6 +34,7 @@ type DataTableProps<T> = {
   columns: Column<T>[];
   rows: T[];
   rowKey: (row: T) => string;
+  emptyMessage?: string;
 };
 
 function formatGroupValue(value: DataValue) {
@@ -95,7 +98,8 @@ function compareValues(left: DataValue, right: DataValue) {
 export function DataTable<T>({
   columns,
   rows,
-  rowKey
+  rowKey,
+  emptyMessage = "Không có dữ liệu."
 }: DataTableProps<T>) {
   const [sort, setSort] = useState<{ columnKey: string; direction: SortDirection } | null>(null);
   const [columnFilters, setColumnFilters] = useState<Record<string, string>>({});
@@ -104,21 +108,27 @@ export function DataTable<T>({
     const options = new Map<string, { label: string; value: string }[]>();
 
     columns.forEach((column) => {
-      if (!column.getFilterValue) {
+      if (!column.getFilterValue && !column.getFilterValues) {
         return;
       }
 
       const columnOptions = new Map<string, { label: string; value: string }>();
 
       rows.forEach((row) => {
-        const label = formatGroupValue(column.getFilterValue?.(row));
-        columnOptions.set(label, { label, value: label });
+        const values = column.getFilterValues?.(row) ?? [column.getFilterValue?.(row)];
+
+        values.forEach((value) => {
+          const label = formatGroupValue(value);
+          columnOptions.set(label, { label, value: label });
+        });
       });
 
       options.set(
         column.key,
         Array.from(columnOptions.values()).sort((left, right) =>
-          left.label.localeCompare(right.label, "vi", { numeric: true, sensitivity: "base" })
+          column.compareFilterOptions
+            ? column.compareFilterOptions(left.label, right.label)
+            : left.label.localeCompare(right.label, "vi", { numeric: true, sensitivity: "base" })
         )
       );
     });
@@ -136,7 +146,8 @@ export function DataTable<T>({
     return rows.filter((row) =>
       activeFilters.every(([columnKey, filterValue]) => {
         const column = columns.find((item) => item.key === columnKey);
-        return formatGroupValue(column?.getFilterValue?.(row)) === filterValue;
+        const values = column?.getFilterValues?.(row) ?? [column?.getFilterValue?.(row)];
+        return values.some((value) => formatGroupValue(value) === filterValue);
       })
     );
   }, [columnFilters, columns, rows]);
@@ -177,9 +188,9 @@ export function DataTable<T>({
   };
 
   return (
-    <div className="overflow-hidden rounded border border-cle-border bg-white shadow-card">
+    <div className="flex min-h-0 max-h-full shrink overflow-hidden rounded border border-cle-border bg-white shadow-card [&_[data-slot=table-container]]:max-h-full [&_[data-slot=table-container]]:overflow-auto">
         <Table className="w-full min-w-max border-collapse text-left text-sm">
-          <TableHeader className="bg-slate-50 text-xs font-semibold uppercase tracking-wide text-slate-500">
+          <TableHeader className="bg-slate-50 text-xs font-semibold uppercase tracking-wide text-slate-500 [&_th]:sticky [&_th]:top-0 [&_th]:z-10 [&_th]:bg-slate-50">
             <TableRow>
               {columns.map((column) => {
                 const sortable = Boolean(column.getSortValue);
@@ -240,7 +251,13 @@ export function DataTable<T>({
             </TableRow>
           </TableHeader>
           <TableBody className="divide-y divide-cle-border">
-            {visibleRows.map((row) => (
+            {visibleRows.length === 0 ? (
+              <TableRow>
+                <TableCell colSpan={columns.length} className="px-4 py-10 text-center text-sm text-slate-500">
+                  {emptyMessage}
+                </TableCell>
+              </TableRow>
+            ) : visibleRows.map((row) => (
               <TableRow key={rowKey(row)} className="hover:bg-slate-50">
                 {columns.map((column) => (
                   <TableCell

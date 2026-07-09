@@ -10,6 +10,9 @@ import { Button } from "@/components/ui/button";
 import { useCleData } from "../../state/CleDataContext";
 import type { Parameter, ParameterMode, ParameterValue } from "../../types";
 import { getExpressionIdentifiers } from "@/lib/expression-language";
+import { compareParameterGroups } from "@/lib/parameter-groups";
+import { getParameterGroups } from "@/lib/system-input-parameters";
+import { isSystemInputParameterCode } from "@/lib/system-input-parameters";
 
 const parameterModeLabels: Record<ParameterMode, string> = {
   FIXED: "Giá trị cố định",
@@ -52,13 +55,28 @@ export function ParameterManagementPage() {
   const { formulas, parameters, setParameters } = useCleData();
   const [formOpen, setFormOpen] = useState(false);
   const [editing, setEditing] = useState<Parameter | null>(null);
+  const [viewing, setViewing] = useState<Parameter | null>(null);
   const [deleting, setDeleting] = useState<Parameter | null>(null);
+  const [searchQuery, setSearchQuery] = useState("");
+  const [dataTypeFilter, setDataTypeFilter] = useState("all");
 
   const pendingCount = parameters.filter((parameter) => parameter.status === "PENDING").length;
   const activeFormulaParameterCodes = useMemo(() => {
     const activeFormula = formulas.find((formula) => formula.isActive);
     return activeFormula ? getActiveFormulaParameterCodes(activeFormula.expression, parameters) : new Set<string>();
   }, [formulas, parameters]);
+  const visibleParameters = useMemo(() => {
+    const normalizedQuery = searchQuery.trim().toLocaleLowerCase("vi");
+
+    return parameters.filter((parameter) => {
+      const matchesSearch = !normalizedQuery || [parameter.code, parameter.name]
+        .some((value) => value.toLocaleLowerCase("vi").includes(normalizedQuery));
+      const matchesDataType = dataTypeFilter === "all" || parameter.dataType === dataTypeFilter;
+
+      return matchesSearch && matchesDataType;
+    });
+  }, [dataTypeFilter, parameters, searchQuery]);
+  const hasActiveFilters = Boolean(searchQuery.trim()) || dataTypeFilter !== "all";
 
   const handleSave = (parameter: Parameter) => {
     const savedParameter = {
@@ -121,13 +139,15 @@ export function ParameterManagementPage() {
       {
         key: "group",
         header: "Nhóm",
-        getFilterValue: (row) => row.group,
+        getFilterValues: getParameterGroups,
+        compareFilterOptions: compareParameterGroups,
         getSortValue: (row) => row.group,
-        render: (row) => row.group
+        render: (row) => getParameterGroups(row).join(", ")
       },
       {
         key: "ruleMapping",
         header: "Biểu thức rút gọn",
+        className: "normal-case",
         render: (row) => (
           <span
             className="block max-w-72 truncate font-mono text-xs text-slate-600"
@@ -158,6 +178,17 @@ export function ParameterManagementPage() {
             <Button
               variant="ghost"
               onClick={() => {
+                setViewing(row);
+                setFormOpen(true);
+              }}
+              className="h-8 rounded px-2 py-1 text-sm font-semibold text-slate-700 hover:bg-slate-100"
+            >
+              Xem
+            </Button>
+            <Button
+              variant="ghost"
+              disabled={isSystemInputParameterCode(row.code)}
+              onClick={() => {
                 setEditing(row);
                 setFormOpen(true);
               }}
@@ -167,6 +198,7 @@ export function ParameterManagementPage() {
             </Button>
             <Button
               variant="ghost"
+              disabled={isSystemInputParameterCode(row.code)}
               onClick={() => setDeleting(row)}
               className="h-8 rounded px-2 py-1 text-sm font-semibold text-red-600 hover:bg-red-50"
             >
@@ -180,30 +212,49 @@ export function ParameterManagementPage() {
   );
 
   return (
-    <div className="space-y-5">
-      <div>
+    <div className="flex h-full min-h-0 flex-col gap-5">
+      <div className="shrink-0">
         <h1 className="mt-1 text-2xl font-bold text-cle-ink">Quản trị tham số</h1>
         <p className="mt-1 text-sm text-slate-600">
           Quản lý danh mục tham số sử dụng trong tính toán hạn mức tín dụng.
         </p>
       </div>
 
-      <div className="grid grid-cols-2 gap-4">
+      <div className="grid shrink-0 grid-cols-2 gap-4">
         <StatCard label="Tổng tham số" value={String(parameters.length)} icon={Database} tone="blue" />
         <StatCard label="Chờ duyệt" value={String(pendingCount)} icon={Hourglass} tone="orange" />
       </div>
 
-      <Toolbar
-        searchPlaceholder="Tìm kiếm mã hoặc tên tham số..."
-        selects={[
-          { label: "Kiểu dữ liệu", options: ["Number", "String", "Boolean", "String Array", "Number Array", "Date"] }
-        ]}
-      />
+      <div className="shrink-0">
+        <Toolbar
+          searchPlaceholder="Tìm kiếm mã hoặc tên tham số..."
+          searchValue={searchQuery}
+          onSearchChange={setSearchQuery}
+          selects={[
+            {
+              label: "Kiểu dữ liệu",
+              value: dataTypeFilter,
+              onValueChange: setDataTypeFilter,
+              options: [
+                { label: "Tất cả kiểu dữ liệu", value: "all" },
+                ...["Number", "String", "Boolean", "String Array", "Number Array", "Date"]
+                  .map((value) => ({ label: value, value }))
+              ]
+            }
+          ]}
+          showReset={hasActiveFilters}
+          onReset={() => {
+            setSearchQuery("");
+            setDataTypeFilter("all");
+          }}
+        />
+      </div>
 
-      <div className="flex justify-start">
+      <div className="flex shrink-0 justify-start">
         <Button
           onClick={() => {
             setEditing(null);
+            setViewing(null);
             setFormOpen(true);
           }}
           className="inline-flex h-10 items-center gap-2 rounded bg-cle-blue px-4 text-sm font-semibold text-white hover:bg-blue-700"
@@ -214,26 +265,30 @@ export function ParameterManagementPage() {
 
       <DataTable
         columns={columns}
-        rows={parameters}
+        rows={visibleParameters}
         rowKey={(row) => row.code}
+        emptyMessage={hasActiveFilters ? "Không tìm thấy tham số phù hợp." : "Chưa có tham số."}
       />
 
       <ParameterForm
-        key={editing?.code ?? "new-parameter"}
+        key={viewing ? `view-${viewing.code}` : editing?.code ?? "new-parameter"}
         open={formOpen}
-        parameter={editing}
+        parameter={viewing ?? editing}
         availableParameters={parameters}
+        readOnly={Boolean(viewing)}
         lockProtectedFields={Boolean(editing && activeFormulaParameterCodes.has(editing.code.toLowerCase()))}
         onOpenChange={(nextOpen) => {
           setFormOpen(nextOpen);
 
           if (!nextOpen) {
             setEditing(null);
+            setViewing(null);
           }
         }}
         onCancel={() => {
           setFormOpen(false);
           setEditing(null);
+          setViewing(null);
         }}
         onSave={handleSave}
       />

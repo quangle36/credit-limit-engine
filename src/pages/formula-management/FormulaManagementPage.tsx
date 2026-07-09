@@ -156,8 +156,8 @@ function FormulaManagementContent({
   const activeFormula = formulas.find((formula) => formula.isActive);
 
   return (
-    <div className="space-y-5">
-      <div>
+    <div className="flex h-full min-h-0 flex-col gap-5">
+      <div className="shrink-0">
         <h1 className="mt-1 text-2xl font-bold text-cle-ink">{title}</h1>
         <p className="mt-1 text-sm text-slate-600">
           Cài đặt công thức. 
@@ -165,7 +165,7 @@ function FormulaManagementContent({
       </div>
 
       {activeFormula && (
-        <div className="space-y-3">
+        <div className="shrink-0 space-y-3">
           <section className="rounded border border-emerald-200 bg-emerald-50 px-4 py-3">
             <div className="flex flex-wrap items-center justify-between gap-3">
               <div className="min-w-0">
@@ -200,6 +200,7 @@ function FormulaManagementContent({
       )}
 
       <FormulaTableSection
+        formulaScope="active"
         showConditionField={showConditionField}
         showCreateButton={showCreateButton}
       />

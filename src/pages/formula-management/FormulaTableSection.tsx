@@ -1,17 +1,28 @@
-import { Play, Plus } from "lucide-react";
+import { Plus, RotateCcw, Search } from "lucide-react";
 import { useMemo, useState } from "react";
 import { ConfirmDialog } from "@/components/ConfirmDialog";
 import { DataTable, type Column } from "@/components/DataTable";
 import { StatusBadge } from "@/components/StatusBadge";
 import { Button } from "@/components/ui/button";
+import { Input } from "@/components/ui/input";
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue
+} from "@/components/ui/select";
 import { useCleData } from "@/state/CleDataContext";
 import type { Formula } from "@/types";
 import { FormulaForm } from "./FormulaForm";
 
 type FormulaTableSectionProps = {
+  activeStatusOverride?: Formula["status"];
+  formulaScope?: "active" | "non-active" | "all";
   onSimulate?: (formula: Formula) => void;
   showConditionField?: boolean;
   showCreateButton?: boolean;
+  showSearchAndFilters?: boolean;
 };
 
 function formatToday() {
@@ -23,14 +34,57 @@ function formatToday() {
 }
 
 export function FormulaTableSection({
+  activeStatusOverride,
+  formulaScope = "all",
   onSimulate,
   showConditionField = false,
-  showCreateButton = true
+  showCreateButton = true,
+  showSearchAndFilters = false
 }: FormulaTableSectionProps) {
   const { formulas, parameters, setFormulas } = useCleData();
   const [formOpen, setFormOpen] = useState(false);
   const [editing, setEditing] = useState<Formula | null>(null);
   const [deleting, setDeleting] = useState<Formula | null>(null);
+  const [searchQuery, setSearchQuery] = useState("");
+  const [statusFilter, setStatusFilter] = useState("all");
+
+  const scopedFormulas = useMemo(
+    () => {
+      if (formulaScope === "active") {
+        return formulas.filter((formula) => formula.isActive);
+      }
+
+      if (formulaScope === "non-active") {
+        return formulas.filter((formula) => !formula.isActive);
+      }
+
+      return formulas;
+    },
+    [formulaScope, formulas]
+  );
+
+  const statusOptions = useMemo(
+    () => Array.from(new Set(scopedFormulas.map((formula) =>
+      formula.isActive && activeStatusOverride ? activeStatusOverride : formula.status
+    ))).sort(),
+    [activeStatusOverride, scopedFormulas]
+  );
+  const visibleFormulas = useMemo(() => {
+    const normalizedQuery = searchQuery.trim().toLocaleLowerCase("vi");
+
+    return scopedFormulas.filter((formula) => {
+      const matchesSearch = !normalizedQuery || [formula.code, formula.name, formula.expression]
+        .some((value) => value.toLocaleLowerCase("vi").includes(normalizedQuery));
+      const displayStatus = formula.isActive && activeStatusOverride
+        ? activeStatusOverride
+        : formula.status;
+      const matchesStatus = statusFilter === "all" || displayStatus === statusFilter;
+
+      return matchesSearch && matchesStatus;
+    });
+  }, [activeStatusOverride, scopedFormulas, searchQuery, statusFilter]);
+
+  const hasActiveFilters = Boolean(searchQuery.trim()) || statusFilter !== "all";
 
   const handleSave = (formula: Formula) => {
     const savedFormula = {
@@ -80,7 +134,14 @@ export function FormulaTableSection({
           </span>
         )
       },
-      { key: "status", header: "Trạng thái", getSortValue: (row) => row.status, render: (row) => <StatusBadge status={row.status} /> },
+      {
+        key: "status",
+        header: "Trạng thái",
+        getSortValue: (row) => row.isActive && activeStatusOverride ? activeStatusOverride : row.status,
+        render: (row) => (
+          <StatusBadge status={row.isActive && activeStatusOverride ? activeStatusOverride : row.status} />
+        )
+      },
       { key: "schedule", header: "Lịch áp dụng", getSortValue: (row) => row.schedule, render: (row) => row.schedule },
       { key: "createdBy", header: "Người tạo", getSortValue: (row) => row.createdBy, render: (row) => row.createdBy ?? "-" },
       { key: "updatedBy", header: "Người phê duyệt", getSortValue: (row) => row.updatedBy, render: (row) => row.updatedBy ?? "-" },
@@ -121,13 +182,50 @@ export function FormulaTableSection({
         )
       }
     ],
-    [onSimulate]
+    [activeStatusOverride, onSimulate]
   );
 
   return (
-    <div className="space-y-4">
-      {/* {showCreateButton ? (
-        <div className="flex justify-end">
+    <div className="flex min-h-0 flex-1 flex-col gap-4">
+      {showSearchAndFilters ? (
+        <div className="flex shrink-0 flex-wrap items-center gap-3 rounded-lg border border-cle-border bg-white p-4 shadow-card">
+          <label className="relative min-w-64 flex-1">
+            <span className="sr-only">Tìm kiếm công thức</span>
+            <Search className="absolute left-3 top-1/2 -translate-y-1/2 text-slate-400" size={17} />
+            <Input
+              value={searchQuery}
+              onChange={(event) => setSearchQuery(event.target.value)}
+              className="h-10 w-full rounded border-cle-border bg-white pl-9 pr-3 text-sm focus:border-cle-blue focus:ring-2 focus:ring-blue-100"
+              placeholder="Tìm theo mã, tên hoặc biểu thức..."
+            />
+          </label>
+          <Select value={statusFilter} onValueChange={setStatusFilter}>
+            <SelectTrigger aria-label="Lọc theo trạng thái" className="h-10 min-w-44 rounded border-cle-border bg-white text-sm">
+              <SelectValue placeholder="Trạng thái" />
+            </SelectTrigger>
+            <SelectContent>
+              <SelectItem value="all">Tất cả trạng thái</SelectItem>
+              {statusOptions.map((status) => <SelectItem key={status} value={status}>{status}</SelectItem>)}
+            </SelectContent>
+          </Select>
+          {hasActiveFilters ? (
+            <Button
+              type="button"
+              variant="ghost"
+              onClick={() => {
+                setSearchQuery("");
+                setStatusFilter("all");
+              }}
+              className="h-10 gap-2 rounded px-3 text-sm font-semibold text-cle-blue hover:bg-blue-50"
+            >
+              <RotateCcw size={16} /> Đặt lại
+            </Button>
+          ) : null}
+        </div>
+      ) : null}
+
+      {showSearchAndFilters && showCreateButton ? (
+        <div className="flex shrink-0 justify-start">
           <Button
             onClick={() => {
               setEditing(null);
@@ -135,12 +233,17 @@ export function FormulaTableSection({
             }}
             className="inline-flex h-10 items-center gap-2 rounded bg-cle-blue px-4 text-sm font-semibold text-white hover:bg-blue-700"
           >
-            <Plus size={17} /> Tạo công thức
+            <Plus size={17} /> Thêm công thức
           </Button>
         </div>
-      ) : null} */}
+      ) : null}
 
-      <DataTable columns={columns} rows={formulas} rowKey={(row) => row.code} />
+      <DataTable
+        columns={columns}
+        rows={visibleFormulas}
+        rowKey={(row) => row.code}
+        emptyMessage={hasActiveFilters ? "Không tìm thấy công thức phù hợp." : "Chưa có công thức."}
+      />
 
       <FormulaForm
         key={editing?.code ?? "new-formula"}

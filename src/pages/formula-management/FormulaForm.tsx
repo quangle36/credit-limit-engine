@@ -190,7 +190,7 @@ export function FormulaForm({
                     onChange={(value) => updateField("condition", value)}
                     onValidationChange={setConditionValid}
                     height={125}
-                    placeholder="@AGE >= 18 AND @INCOME > 0"
+                    placeholder="@age >= 18 AND @income > 0"
                   />
                 </Field>
               ) : null}

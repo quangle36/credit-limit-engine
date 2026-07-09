@@ -28,7 +28,7 @@ Script chạy Vite với `--host 0.0.0.0`. URL/port thực tế lấy từ outpu
 
 ## Dữ liệu demo trong localStorage
 
-- Key hiện tại: `cle-demo-data`; payload có `version`, `parameters`, `formulas`.
+- Key hiện tại: `cle-demo-data`; payload có `version`, `parameters`, `formulas`. Version hiện tại là 15; payload version 1–14 được migrate, giữ dữ liệu hiện có, bổ sung seed còn thiếu, chuyển parameter `hm_ntb` sang nhóm `Final`, chuẩn hóa `age = today.year - dob.year`, đặt formula `hm_ntb` làm active duy nhất và chuẩn hóa `max_fa = MAX(@max_fa, @loan_amount)`.
 - Lần mở đầu tiên hoặc payload sai version/schema sẽ dùng seed từ `src/data/mockData.ts`.
 - CRUD và thay đổi formula active được giữ qua reload trên cùng browser và origin.
 - Khi schema persisted thay đổi, bump `CLE_STORAGE_VERSION` trong `src/state/CleDataContext.tsx` để tránh đọc dữ liệu cũ không tương thích.
@@ -64,7 +64,9 @@ Hiện không có file `.env` và không tìm thấy biến môi trường đư�
 
 Ứng dụng được build để chạy dưới base path `/cle/`. `vite.config.ts` đặt `base: "/cle/"` để asset được sinh với URL `/cle/assets/...`; `BrowserRouter` lấy cùng base từ `import.meta.env.BASE_URL`.
 
-Deploy nội dung trong `dist/` tại `http://<host>/cle/`. Static host phải rewrite các route SPA như `/cle/parameters` về `/cle/index.html`, đồng thời không rewrite request `/cle/assets/*`.
+Deploy nội dung trong `dist/` tại `http://<host>/cle/`. Bản build copy `public/WEB-INF/web.xml` vào `dist/WEB-INF/web.xml` để Tomcat forward lỗi 404 của các route SPA như `/cle/parameters` về `/cle/index.html`; React Router sau đó render đúng route client.
+
+Nếu deploy qua static host hoặc reverse proxy không đọc `WEB-INF/web.xml`, cần cấu hình rewrite/fallback tương đương: các route SPA như `/cle/parameters` trả về `/cle/index.html`, nhưng request `/cle/assets/*` vẫn phục vụ file asset thật.
 
 Không tìm thấy Dockerfile, Vercel/Netlify config, GitHub Actions hoặc pipeline deploy trong codebase hiện tại.
 
@@ -72,7 +74,7 @@ Không tìm thấy Dockerfile, Vercel/Netlify config, GitHub Actions hoặc pipe
 
 - **Node quá cũ:** Vite 7 không chạy trên Node thấp hơn range nêu trên.
 - **Import `@/` không resolve:** giữ alias đồng bộ giữa `vite.config.ts` và `tsconfig.json`.
-- **Refresh route trả 404:** cấu hình SPA fallback/rewrite trên static host.
+- **Refresh route trả 404:** kiểm tra `dist/WEB-INF/web.xml` có được deploy cùng webapp Tomcat chưa; nếu không dùng Tomcat hoặc server bỏ qua file này, cấu hình SPA fallback/rewrite tương đương trên static host/reverse proxy.
 - **Trang trắng, JS/CSS trả 404 dưới `/cle/`:** kiểm tra bản deploy dùng output mới từ `npm run build` và giữ nguyên cấu trúc `dist/assets`; URL asset trong `dist/index.html` phải bắt đầu bằng `/cle/assets/`.
 - **Build typecheck fail nhưng dev vẫn chạy:** `vite dev` transpile nhanh; dùng `npm run build` để bắt lỗi TypeScript.
 - **Bundle tăng do ExcelJS/Monaco:** ExcelJS đã được dynamic import, còn Monaco là dependency nặng; kiểm tra bundle khi thay đổi editor/simulator.

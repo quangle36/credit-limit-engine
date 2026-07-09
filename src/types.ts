@@ -26,6 +26,7 @@ export type Parameter = {
   status: Status;
   updatedAt: string;
   description: string;
+  sourceProperty?: string;
   ruleMapping: string;
   effectiveFrom: string;
   createdBy?: string;

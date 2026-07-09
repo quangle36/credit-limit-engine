@@ -54,6 +54,9 @@ Hiện chưa có pattern API. Khi backend được nối vào:
 - Với parameter value, `String Array`/`Number Array` phân tách bằng dấu phẩy và `Date` là `YYYY-MM-DD`; kiểu `Array` hỗn hợp không còn được hỗ trợ. Lỗi parse phải chặn submit và hiển thị cạnh field.
 - Form parameter chỉ render một nhánh theo shadcn `Switch`: input value cho `FIXED`, `ExpressionEditor` cho `EXPRESSION`; kiểu dữ liệu vẫn là kiểu của giá trị/output ở cả hai mode.
 - Form parameter không hiển thị trường trạng thái. Khi parameter được công thức active tham chiếu trực tiếp hoặc gián tiếp, giữ khóa kiểu dữ liệu, ngày hiệu lực và switch cơ chế xác định giá trị trong chế độ sửa.
+- Khi sửa parameter, trường `Mã tham số` luôn bị khóa; chỉ cho phép nhập mã khi tạo mới.
+- Các mã dữ liệu đầu vào hệ thống được nhận diện tập trung tại `src/lib/system-input-parameters.ts`: form hiển thị nhãn nhận diện, bảng chỉ cho xem và vô hiệu hóa thao tác sửa/xóa. Chế độ xem giữ nguyên trạng thái switch nhưng khóa toàn bộ form.
+- Nhóm `System` là nhóm phụ ảo cho các mã dữ liệu đầu vào, được lấy qua `getParameterGroups()`. Không đổi `Parameter.group` hoặc nhân bản parameter để đưa biến vào `System`; bảng và Expression Editor hỗ trợ một parameter thuộc đồng thời nhóm chính và nhóm phụ.
 
 ## Loading, error và empty state
 
@@ -61,6 +64,7 @@ Hiện chưa có pattern API. Khi backend được nối vào:
 - Lỗi cần hiển thị gần action gây lỗi, không nuốt exception.
 - Danh sách/page không có dữ liệu cần empty state rõ ràng. `FormulaSimulationPage.tsx` có ví dụ; `DataTable.tsx` hiện chưa tự render empty state.
 - Chưa có server loading/error convention vì chưa có API.
+- Thanh công cụ tại `/parameters` dùng `Toolbar.tsx` ở chế độ controlled để tìm theo mã/tên, lọc kiểu dữ liệu và đặt lại; kết quả rỗng được truyền thông báo phù hợp vào `DataTable`.
 
 ## Auth và permission
 
@@ -71,7 +75,8 @@ Chưa có auth/permission. Tên `admin.cle`, avatar và audit fields chỉ là m
 - `AGENTS.md`: quy tắc project và nghĩa vụ cập nhật docs.
 - `src/routes.tsx`, `src/App.tsx`, `src/components/Sidebar.tsx`: route/layout/navigation phải nhất quán.
 - `src/types.ts`, `src/data/mockData.ts`, `src/state/CleDataContext.tsx`: schema, seed và shared localStorage state.
-- `src/pages/formula-management/FormulaTableSection.tsx`: bảng formula dùng chung; cấu hình `showCreateButton`, `showConditionField` và `onSimulate` quyết định capability theo từng route. Không dựng thêm một bảng formula song song.
+- `src/pages/formula-management/FormulaTableSection.tsx`: bảng formula dùng chung; `formulaScope="active"` giới hạn hai trang quản trị ở công thức active, còn trang giả lập dùng `formulaScope="all"` để mọi formula, bao gồm `hm_ntb` active, đều có thể chạy giả lập. Prop `activeStatusOverride="SIMULATING"` chỉ đổi trạng thái hiển thị/lọc tại trang giả lập, không đổi `isActive` trong shared state. Các cấu hình `showCreateButton`, `showConditionField` và `onSimulate` quyết định capability theo từng route. Không dựng thêm một bảng formula song song.
+- `src/components/DataTable.tsx`: khung bảng dùng chung ôm theo chiều cao nội dung với `shrink`, tối đa bằng phần chiều cao còn lại của viewport rồi cuộn dọc/ngang bên trong bảng và giữ header cột sticky. Page chứa bảng và các wrapper trung gian phải duy trì chuỗi `h-full/min-h-0/flex` để không tạo scrollbar dọc ở `main`.
 - `src/lib/expression-language.ts`: grammar/evaluator ảnh hưởng cả editor và simulator.
 - `src/components/ExpressionEditor.tsx`: Monaco language, autocomplete, validation và read-only highlight.
 - `src/pages/formula-management/SimulatorPanel.tsx`: dependency expansion, input ordering và Excel contract.

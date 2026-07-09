@@ -28,7 +28,13 @@ type StoredCleData = CleDataState & {
 };
 
 const CLE_STORAGE_KEY = "cle-demo-data";
-const CLE_STORAGE_VERSION = 1;
+const CLE_STORAGE_VERSION = 15;
+const LEGACY_CLE_STORAGE_VERSIONS = new Set([1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14]);
+const ACTIVE_FORMULA_CODE = "hm_ntb";
+
+function lowercaseParameterReferences(expression: string) {
+  return expression.replace(/@([A-Za-z_][A-Za-z0-9_]*)/g, (_, code: string) => `@${code.toLowerCase()}`);
+}
 
 function createSeedData(): CleDataState {
   return {
@@ -40,12 +46,92 @@ function createSeedData(): CleDataState {
   };
 }
 
+function normalizeParameterGroups(parameters: Parameter[]): Parameter[] {
+  return parameters.map((parameter) => {
+    if (parameter.code === "hm_ntb") {
+      return { ...parameter, group: "Final" };
+    }
+
+    if (parameter.code === "max_fa") {
+      return { ...parameter, group: "Loan" };
+    }
+
+    if (parameter.group === "Derived" || parameter.code === "profession" || parameter.code === "income") {
+      return { ...parameter, group: "Demographic" };
+    }
+
+    return parameter;
+  });
+}
+
+function normalizeParameterCodes(parameters: Parameter[]): Parameter[] {
+  return parameters.map((parameter) => ({
+    ...parameter,
+    code: parameter.code.toLowerCase(),
+    ruleMapping: lowercaseParameterReferences(parameter.ruleMapping)
+  }));
+}
+
+function normalizeMaxFaParameter(parameters: Parameter[]): Parameter[] {
+  return parameters.map((parameter) => parameter.code === "max_fa"
+    ? {
+        ...parameter,
+        mode: "EXPRESSION",
+        value: null,
+        ruleMapping: "MAX(@max_fa, @loan_amount)",
+        updatedAt: "06/07/2026",
+        description: "Giá trị lớn nhất giữa hạn mức FA hiện tại và số tiền vay.",
+        effectiveFrom: "2026-07-06"
+      }
+    : parameter);
+}
+
+function normalizeAgeParameter(parameters: Parameter[]): Parameter[] {
+  return parameters.map((parameter) => parameter.code === "age"
+    ? {
+        ...parameter,
+        mode: "EXPRESSION",
+        value: null,
+        ruleMapping: "today.year - dob.year",
+        updatedAt: "06/07/2026",
+        description: "Tuổi khách hàng được tính từ năm hiện tại và năm sinh.",
+        effectiveFrom: "2026-07-06"
+      }
+    : parameter);
+}
+
+function normalizeFormulaParameterReferences(formulas: Formula[]): Formula[] {
+  return formulas.map((formula) => ({
+    ...formula,
+    expression: lowercaseParameterReferences(formula.expression),
+    condition: lowercaseParameterReferences(formula.condition)
+  }));
+}
+
+function activateHmNtbFormula(formulas: Formula[]): Formula[] {
+  return formulas.map((formula) => {
+    const isActive = formula.code === ACTIVE_FORMULA_CODE;
+
+    return {
+      ...formula,
+      expression: isActive ? "@hm_demographic + @hm_document" : formula.expression,
+      isActive,
+      status: isActive ? "ACTIVE" : formula.status === "ACTIVE" ? "SIMULATING" : formula.status,
+      schedule: isActive ? "Active" : formula.schedule === "Active" ? "Theo yêu cầu" : formula.schedule
+    };
+  });
+}
+
 function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === "object" && value !== null;
 }
 
 function isStoredCleData(value: unknown): value is StoredCleData {
-  if (!isRecord(value) || value.version !== CLE_STORAGE_VERSION) return false;
+  if (
+    !isRecord(value)
+    || typeof value.version !== "number"
+    || (value.version !== CLE_STORAGE_VERSION && !LEGACY_CLE_STORAGE_VERSIONS.has(value.version))
+  ) return false;
   if (!Array.isArray(value.parameters) || !Array.isArray(value.formulas)) return false;
 
   const hasValidParameters = value.parameters.every((parameter) =>
@@ -72,9 +158,39 @@ function loadInitialData(): CleDataState {
 
     const parsedValue: unknown = JSON.parse(storedValue);
     if (isStoredCleData(parsedValue)) {
+      const isLegacyVersion = parsedValue.version !== CLE_STORAGE_VERSION;
+      const migratedParameters = isLegacyVersion
+        ? normalizeAgeParameter(normalizeMaxFaParameter(normalizeParameterCodes(parsedValue.parameters)))
+        : parsedValue.parameters;
+      const migratedFormulas = isLegacyVersion
+        ? normalizeFormulaParameterReferences(parsedValue.formulas)
+        : parsedValue.formulas;
+      const migratedFormulaSeeds = isLegacyVersion
+        ? [
+            ...migratedFormulas,
+            ...mockFormulas
+              .filter((seedFormula) => !migratedFormulas.some((formula) => formula.code === seedFormula.code))
+              .map((formula) => ({ ...formula }))
+          ]
+        : migratedFormulas;
+      const formulas = isLegacyVersion
+        ? activateHmNtbFormula(migratedFormulaSeeds)
+        : migratedFormulaSeeds;
+      const parameters = isLegacyVersion
+        ? [
+            ...migratedParameters,
+            ...mockParameters
+              .filter((seedParameter) => !migratedParameters.some((parameter) => parameter.code === seedParameter.code))
+              .map((parameter) => ({
+                ...parameter,
+                value: Array.isArray(parameter.value) ? [...parameter.value] : parameter.value
+              }))
+          ]
+        : migratedParameters;
+
       return {
-        formulas: parsedValue.formulas,
-        parameters: parsedValue.parameters
+        formulas,
+        parameters: normalizeParameterGroups(parameters)
       };
     }
 

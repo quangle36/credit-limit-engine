@@ -11,7 +11,7 @@ import {
 
 export function Header() {
   return (
-    <header className="flex h-16 items-center justify-between border-b border-cle-border bg-white px-6">
+    <header className="flex h-16 shrink-0 items-center justify-between border-b border-cle-border bg-white px-6">
       <div className="flex items-center gap-4">
         {/* <div className="flex h-9 items-center rounded border border-cle-blue px-3 text-sm font-bold tracking-wide text-cle-blue">
           HD SAISON
@@ -46,7 +46,7 @@ export function Header() {
           <Avatar className="h-9 w-9 bg-cle-blue text-white">
             <AvatarFallback className="bg-cle-blue text-sm font-bold text-white">A</AvatarFallback>
           </Avatar>
-          <span className="text-sm font-semibold text-cle-ink">admin.cle</span>
+          <span className="text-sm font-semibold text-cle-ink">admin</span>
         </div>
       </div>
     </header>

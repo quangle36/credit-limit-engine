@@ -12,6 +12,8 @@ import {
   SelectValue
 } from "@/components/ui/select";
 import { cn } from "@/lib/utils";
+import { sortParameterGroups } from "@/lib/parameter-groups";
+import { getParameterGroups } from "@/lib/system-input-parameters";
 import {
   EXPRESSION_FUNCTIONS,
   getExpressionIdentifiers,
@@ -208,13 +210,14 @@ export function ExpressionEditor({
     [currentParameterCode, parameters]
   );
   const parameterGroups = useMemo(
-    () => Array.from(new Set(availableVariables.map((parameter) => parameter.group.trim() || "Khác")))
-      .sort((left, right) => left.localeCompare(right)),
+    () => sortParameterGroups(
+      Array.from(new Set(availableVariables.flatMap(getParameterGroups)))
+    ),
     [availableVariables]
   );
   const activeGroup = parameterGroups.includes(selectedGroup) ? selectedGroup : parameterGroups[0] ?? "";
   const groupedVariables = useMemo(
-    () => availableVariables.filter((parameter) => (parameter.group.trim() || "Khác") === activeGroup),
+    () => availableVariables.filter((parameter) => getParameterGroups(parameter).includes(activeGroup)),
     [activeGroup, availableVariables]
   );
 
@@ -398,7 +401,7 @@ export function ExpressionEditor({
                 <SelectContent>
                   {parameterGroups.map((group) => (
                     <SelectItem key={group} value={group} className="text-xs">
-                      {group} ({availableVariables.filter((parameter) => (parameter.group.trim() || "Khác") === group).length})
+                      {group} ({availableVariables.filter((parameter) => getParameterGroups(parameter).includes(group)).length})
                     </SelectItem>
                   ))}
                 </SelectContent>

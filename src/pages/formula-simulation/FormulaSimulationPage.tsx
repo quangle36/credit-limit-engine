@@ -15,15 +15,21 @@ export function FormulaSimulationPage() {
   const handleSimulate = useCallback((formula: Formula) => setSimulatingFormula(formula), []);
 
   return (
-    <div className="space-y-5">
-      <div>
+    <div className="flex h-full min-h-0 flex-col gap-5">
+      <div className="shrink-0">
         <h1 className="mt-1 text-2xl font-bold text-cle-ink">Quản trị công thức giả lập</h1>
         <p className="mt-1 text-sm text-slate-600">
           Tạo, quản lý và giả lập công thức với dữ liệu đầu vào.
         </p>
       </div>
 
-      <FormulaTableSection onSimulate={handleSimulate} />
+      <FormulaTableSection
+        activeStatusOverride="SIMULATING"
+        formulaScope="all"
+        onSimulate={handleSimulate}
+        showCreateButton
+        showSearchAndFilters
+      />
 
       <Dialog
         open={Boolean(simulatingFormula)}

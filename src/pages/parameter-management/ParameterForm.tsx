@@ -5,8 +5,9 @@ import type {
   ParameterValue
 } from "../../types";
 import { useMemo, useState, type ReactNode } from "react";
-import { ExpressionEditor } from "@/components/ExpressionEditor";
+import { ExpressionEditor, ReadOnlyExpressionEditor } from "@/components/ExpressionEditor";
 import { Button } from "@/components/ui/button";
+import { Badge } from "@/components/ui/badge";
 import {
   Dialog,
   DialogContent,
@@ -25,12 +26,15 @@ import {
 } from "@/components/ui/select";
 import { Textarea } from "@/components/ui/textarea";
 import { Switch } from "@/components/ui/switch";
+import { sortParameterGroups } from "@/lib/parameter-groups";
+import { isSystemInputParameterCode } from "@/lib/system-input-parameters";
 
 type ParameterFormProps = {
   open: boolean;
   parameter?: Parameter | null;
   availableParameters: Parameter[];
   lockProtectedFields?: boolean;
+  readOnly?: boolean;
   onOpenChange: (open: boolean) => void;
   onCancel: () => void;
   onSave: (parameter: Parameter) => void;
@@ -99,6 +103,7 @@ export function ParameterForm({
   parameter,
   availableParameters,
   lockProtectedFields = false,
+  readOnly = false,
   onOpenChange,
   onCancel,
   onSave
@@ -122,6 +127,7 @@ export function ParameterForm({
   const [valueError, setValueError] = useState<string | null>(null);
   const [modeError, setModeError] = useState<string | null>(null);
   const [isExpressionValid, setIsExpressionValid] = useState<boolean | null>(null);
+  const isSystemInput = Boolean(parameter && isSystemInputParameterCode(parameter.code));
 
   const updateField = <K extends keyof Parameter>(key: K, value: Parameter[K]) => {
     setForm((current) => ({ ...current, [key]: value }));
@@ -131,8 +137,9 @@ export function ParameterForm({
     [availableParameters, form.code]
   );
   const parameterGroups = useMemo(
-    () => Array.from(new Set(availableParameters.map((item) => item.group.trim()).filter(Boolean)))
-      .sort((left, right) => left.localeCompare(right)),
+    () => sortParameterGroups(
+      Array.from(new Set(availableParameters.map((item) => item.group.trim()).filter(Boolean)))
+    ),
     [availableParameters]
   );
 
@@ -152,7 +159,7 @@ export function ParameterForm({
   const renderValueInput = () => {
     if (form.dataType === "Boolean") {
       return (
-        <Select value={valueDraft || "false"} onValueChange={(value) => {
+        <Select disabled={readOnly} value={valueDraft || "false"} onValueChange={(value) => {
           setValueDraft(value);
           setValueError(null);
         }}>
@@ -172,6 +179,7 @@ export function ParameterForm({
 
       return (
         <Textarea
+          disabled={readOnly}
           className="min-h-20 w-full rounded border border-cle-border bg-white px-3 py-2 font-mono text-sm text-cle-ink outline-none focus:border-cle-blue focus:ring-2 focus:ring-blue-100"
           value={valueDraft}
           placeholder={placeholder}
@@ -185,6 +193,7 @@ export function ParameterForm({
 
     return (
       <Input
+        disabled={readOnly}
         type={form.dataType === "Number" ? "number" : form.dataType === "Date" ? "date" : "text"}
         className={inputClass}
         value={valueDraft}
@@ -198,16 +207,20 @@ export function ParameterForm({
 
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent className="flex max-h-[88vh] w-[calc(66.666vw-12rem)] max-w-[calc(100vw-2rem)] min-w-[min(720px,calc(100vw-2rem))] flex-col gap-0 overflow-hidden border-cle-border bg-white p-0">
+      <DialogContent
+        className="flex max-h-[88vh] w-[calc(66.666vw-12rem)] max-w-[calc(100vw-2rem)] min-w-[min(720px,calc(100vw-2rem))] flex-col gap-0 overflow-hidden border-cle-border bg-white p-0"
+        onInteractOutside={(event) => event.preventDefault()}
+      >
         <DialogHeader className="border-b border-cle-border px-6 py-5">
           <DialogTitle className="text-lg font-bold text-cle-ink">
-            Thêm / Sửa tham số
+            {readOnly ? "Xem tham số" : parameter ? "Sửa tham số" : "Thêm tham số"}
           </DialogTitle>
         </DialogHeader>
         <form
           className="flex min-h-0 flex-1 flex-col"
           onSubmit={(event) => {
             event.preventDefault();
+            if (readOnly) return;
 
             if (form.mode === "EXPRESSION") {
               if (!form.ruleMapping.trim()) {
@@ -236,13 +249,18 @@ export function ParameterForm({
             <div className="min-w-0 space-y-5 pb-6">
               <div className="grid grid-cols-2 gap-4">
                 <Field label="Mã tham số">
-                  <Input className={inputClass} value={form.code} onChange={(event) => updateField("code", event.target.value)} />
+                  <Input
+                    disabled={Boolean(parameter) || readOnly}
+                    className={inputClass}
+                    value={form.code}
+                    onChange={(event) => updateField("code", event.target.value)}
+                  />
                 </Field>
                 <Field label="Tên hiển thị">
-                  <Input className={inputClass} value={form.name} onChange={(event) => updateField("name", event.target.value)} />
+                  <Input disabled={readOnly} className={inputClass} value={form.name} onChange={(event) => updateField("name", event.target.value)} />
                 </Field>
                 <Field label="Nhóm tham số">
-                  <Select value={form.group} onValueChange={(value) => updateField("group", value)}>
+                  <Select disabled={readOnly} value={form.group} onValueChange={(value) => updateField("group", value)}>
                     <SelectTrigger className={inputClass}>
                       <SelectValue placeholder="Chọn nhóm tham số" />
                     </SelectTrigger>
@@ -254,7 +272,7 @@ export function ParameterForm({
                   </Select>
                 </Field>
                 <Field label="Kiểu dữ liệu">
-                  <Select disabled={lockProtectedFields} value={form.dataType} onValueChange={(value) => handleDataTypeChange(value as ParameterDataType)}>
+                  <Select disabled={readOnly || lockProtectedFields} value={form.dataType} onValueChange={(value) => handleDataTypeChange(value as ParameterDataType)}>
                     <SelectTrigger className={inputClass}><SelectValue /></SelectTrigger>
                     <SelectContent>
                       {parameterDataTypes.map((item) => (
@@ -264,17 +282,22 @@ export function ParameterForm({
                   </Select>
                 </Field>
                 <Field label="Hiệu lực từ ngày">
-                  <Input disabled={lockProtectedFields} type="date" className={inputClass} value={form.effectiveFrom} onChange={(event) => updateField("effectiveFrom", event.target.value)} />
+                  <Input disabled={readOnly || lockProtectedFields} type="date" className={inputClass} value={form.effectiveFrom} onChange={(event) => updateField("effectiveFrom", event.target.value)} />
                 </Field>
               </div>
               <Field label="Cơ chế xác định biến">
+                {isSystemInput ? (
+                  <Badge variant="outline" className="rounded bg-blue-50 text-cle-blue ring-blue-200">
+                    Biến dữ liệu đầu vào của hệ thống
+                  </Badge>
+                ) : null}
                 <div className="flex items-center justify-between gap-4 rounded border border-cle-border bg-slate-50 px-4 py-3">
                   <div className={form.mode === "FIXED" ? "text-cle-blue" : "text-slate-500"}>
                     <div className="text-sm font-semibold">Dựa vào giá trị cố định</div>
                     <div className="text-xs">Nhập trực tiếp giá trị theo kiểu dữ liệu.</div>
                   </div>
                   <Switch
-                    disabled={lockProtectedFields}
+                    disabled={readOnly || lockProtectedFields}
                     checked={form.mode === "EXPRESSION"}
                     onCheckedChange={(checked) => handleModeChange(checked ? "EXPRESSION" : "FIXED")}
                     aria-label="Chuyển giữa giá trị cố định và công thức tính biến"
@@ -300,6 +323,7 @@ export function ParameterForm({
               ) : null}
               <Field label="Mô tả">
                 <Textarea
+                  disabled={readOnly}
                   className="min-h-24 w-full rounded border border-cle-border bg-white px-3 py-2 text-sm text-cle-ink outline-none focus:border-cle-blue focus:ring-2 focus:ring-blue-100"
                   value={form.description}
                   onChange={(event) => updateField("description", event.target.value)}
@@ -307,19 +331,26 @@ export function ParameterForm({
               </Field>
               {form.mode === "EXPRESSION" ? (
                 <Field label="Công thức tính biến">
-                  <ExpressionEditor
-                    ariaLabel="Công thức tính biến parameter"
-                    currentParameterCode={form.code}
-                    parameters={expressionParameters}
-                    value={form.ruleMapping}
-                    onChange={(value) => {
-                      updateField("ruleMapping", value);
-                      setModeError(null);
-                    }}
-                    onValidationChange={setIsExpressionValid}
-                    placeholder="IF(@age >= 18, (@monthly_income - @total_outstanding_debt) / 12, 0)"
-                    required
-                  />
+                  {readOnly ? (
+                    <ReadOnlyExpressionEditor
+                      ariaLabel="Công thức tính biến parameter"
+                      value={form.ruleMapping}
+                    />
+                  ) : (
+                    <ExpressionEditor
+                      ariaLabel="Công thức tính biến parameter"
+                      currentParameterCode={form.code}
+                      parameters={expressionParameters}
+                      value={form.ruleMapping}
+                      onChange={(value) => {
+                        updateField("ruleMapping", value);
+                        setModeError(null);
+                      }}
+                      onValidationChange={setIsExpressionValid}
+                      placeholder="IF(@age >= 18, (@monthly_income - @total_outstanding_debt) / 12, 0)"
+                      required
+                    />
+                  )}
                   {modeError ? <p className="text-xs font-semibold text-red-600" role="alert">{modeError}</p> : null}
                 </Field>
               ) : null}
@@ -332,11 +363,13 @@ export function ParameterForm({
               onClick={onCancel}
               className="h-10 rounded border border-cle-border px-4 text-sm font-semibold text-slate-700 hover:bg-cle-surface"
             >
-              Hủy
+              {readOnly ? "Đóng" : "Hủy"}
             </Button>
-            <Button disabled={form.mode === "EXPRESSION" && isExpressionValid === false} type="submit" className="h-10 rounded bg-cle-blue px-5 text-sm font-semibold text-white hover:bg-blue-700">
-              Lưu
-            </Button>
+            {!readOnly ? (
+              <Button disabled={form.mode === "EXPRESSION" && isExpressionValid === false} type="submit" className="h-10 rounded bg-cle-blue px-5 text-sm font-semibold text-white hover:bg-blue-700">
+                Lưu
+              </Button>
+            ) : null}
           </DialogFooter>
         </form>
       </DialogContent>
